@@ -61,7 +61,7 @@ function tokensMatch_(expected, incoming) {
 
 function readPayment_({ account, amountCents, currency, occurredAt, merchant }) {
   if (typeof account !== 'string' || !ACCOUNT_ID.test(account) ||
-    !Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 99_999_999_999 ||
+    !Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 99999999999 ||
     currency !== 'EUR' || typeof occurredAt !== 'string' ||
     (merchant != null && typeof merchant !== 'string')) return null;
   const stamp = TIMESTAMP.exec(occurredAt);

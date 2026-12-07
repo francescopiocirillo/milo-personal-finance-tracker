@@ -12,7 +12,7 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 
 1. Create a standalone script under the same Google account. Name it **Milo Apple Pay**. [Open Apps Script](https://script.google.com/)
 2. In **Project Settings → Google Cloud Platform (GCP) Project → Change project**, enter the **project number** of the Google Cloud project already used by Milo. Find the number in the Google Cloud Console project settings. Linking the same project and using the same account gives both clients access to the same Drive app data. [Apps Script project settings](https://developers.google.com/apps-script/guides/cloud-platform-projects) · [Drive app data](https://developers.google.com/workspace/drive/api/guides/appdata)
-3. In **Project Settings**, turn on **Show "appsscript.json" manifest file in editor**. In the editor, replace the contents of `Code.gs` and `appsscript.json` with the files from this repository and save. The manifest enables the advanced Drive service and requests only `drive.appdata`. [Code.gs](../integrations/apple-pay/Code.gs) · [appsscript.json](../integrations/apple-pay/appsscript.json)
+3. In **Project Settings**, turn on **Show "appsscript.json" manifest file in editor**. In the editor, replace `appsscript.json` with the manifest from this repository and save it first. It selects the V8 runtime, enables the advanced Drive service, and requests only `drive.appdata`. Then replace the contents of `Code.gs` (or `Codice.gs` in Italian) with the script from this repository and save again. [Code.gs](../integrations/apple-pay/Code.gs) · [appsscript.json](../integrations/apple-pay/appsscript.json)
 4. On your Mac, generate a capture token with `openssl rand -hex 32`. Under **Project Settings → Script properties**, add `MILO_CAPTURE_TOKEN` with that value. Keep the token in the script properties and your private shortcut.
 5. In the editor, select **checkApplePaySetup** and click **Run**. Approve access with the same account used in Milo. Wait for the execution to finish successfully.
 6. Choose **Deploy → New deployment → Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone** so the shortcut can call it in the background. The script checks your capture token before writing anything. Copy your deployment’s `/exec` URL. [Apps Script web app deployments](https://developers.google.com/apps-script/guides/web)
@@ -48,6 +48,7 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 
 | Symptom | What to check |
 | --- | --- |
+| Apps Script reports `Unexpected token ILLEGAL` when saving | Use the current `Code.gs` from the repository and check that `runtimeVersion` is `V8` in `appsscript.json`. |
 | The request returns `unauthorized` | Check `MILO_CAPTURE_TOKEN` against the `token` field. |
 | The request returns `invalid-payment` | Check that `amountCents` is a positive number with no decimals, `currency` is `EUR`, and the timestamp includes a time zone. |
 | The request returns `busy-retry` or `drive-unavailable` | Retry with the same fields. If the error persists, run **checkApplePaySetup** in Apps Script and check the Drive API in the linked project. |
