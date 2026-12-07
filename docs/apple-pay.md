@@ -40,7 +40,7 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 
 - The merchant name becomes the description when Wallet supplies it. Other purchases appear as **Apple Pay purchase**.
 - Captured purchases start in **Apple Pay → To review**. Edit a purchase to choose its category and subcategory.
-- To reuse categories for repeat merchants, turn on **Settings → Apple Pay → Automatically categorize purchases**. This option is off by default and is saved on the device where you set it. While it is on, unedited purchases can use the category of an earlier purchase with the same merchant. Turning the option off sends purchases with auto-assigned categories back to **To review**. Manual category choices are kept in the ledger.
+- To reuse categories for repeat merchants, turn on **Settings → Apple Pay → Automatically categorize purchases**. This option is off by default and is saved on the device where you set it. Milo applies it when importing eligible purchases made after you turned it on. The assigned category becomes part of the movement and syncs across devices. Changing the option affects newly captured purchases. Previously assigned categories stay on their movements.
 - Milo records the amount sent by Wallet at the time of payment. You can correct the amount if the final charge differs.
 - Retrying the same payload uses the same transaction ID on every device. If a request failed and you still have its data, retry with the same `occurredAt` value to keep the same ID.
 

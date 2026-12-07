@@ -1,4 +1,6 @@
-import { reconcile } from './model.mjs';
+import { applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
+
+export const applePayPreferenceKey = 'autoCategorizeApplePay';
 
 export function openLedger() {
   return new Promise((resolve, reject) => {
@@ -52,18 +54,43 @@ export function claimDrive(db, binding) {
   });
 }
 
-export function append(db, store, additions, files = []) {
+export async function migrateApplePayPreference(db) {
+  const started = new Date().toISOString();
+  const current = await read(db, 'personal');
+  const eligible = new Set(current.filter(isApplePayCapture).map(op => op.id));
+  const revisions = await applePayCategories(current, eligible);
+  await append(db, 'personal', [], [], { since: true, revisions, migrateTo: started });
+  return typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
+}
+
+export function append(db, store, additions, files = [], applePay) {
   // Record downloaded batch IDs in the same transaction as their revisions so retries can recover safely.
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(files.length ? [store, 'files'] : [store], 'readwrite');
+    const stores = [store];
+    if (files.length) stores.push('files');
+    if (applePay) stores.push('meta');
+    const tx = db.transaction(stores, 'readwrite');
     const journal = tx.objectStore(store);
     const request = journal.getAll();
     let result;
     let inserted;
     let error;
-    request.onsuccess = () => {
+    function commit(preference) {
       try {
-        inserted = reconcile(request.result, additions);
+        const current = request.result;
+        inserted = reconcile(current, additions);
+        if (applePay && preference === applePay.since) {
+          const loaded = [...current, ...inserted];
+          const eligible = new Set((applePay.migrateTo ? current : inserted).map(op => op.id));
+          const heads = viewOf(loaded).heads;
+          const applicable = applePay.revisions.filter(op => {
+            const [parent] = op.parents;
+            const active = heads.get('transaction:' + op.record);
+            return eligible.has(parent) && active?.length === 1 && active[0].id === parent;
+          });
+          inserted.push(...reconcile(loaded, applicable));
+          if (applePay.migrateTo) tx.objectStore('meta').put(applePay.migrateTo, applePayPreferenceKey);
+        }
         for (const op of inserted) journal.add(op);
         if (files.length) {
           const index = tx.objectStore('files');
@@ -71,6 +98,11 @@ export function append(db, store, additions, files = []) {
         }
         result = [...request.result, ...inserted];
       } catch (reason) { error = reason; tx.abort(); }
+    }
+    request.onsuccess = () => {
+      if (!applePay) { commit(); return; }
+      const preference = tx.objectStore('meta').get(applePayPreferenceKey);
+      preference.onsuccess = () => commit(preference.result);
     };
     tx.oncomplete = () => resolve({ operations: result, inserted: inserted.length });
     tx.onabort = () => reject(error || tx.error || new Error('Changes could not be saved to this device.'));

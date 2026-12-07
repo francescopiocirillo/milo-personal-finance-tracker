@@ -1,5 +1,5 @@
-import { readDocument, version } from './model.mjs';
-import { append, claimDrive, read, setMeta } from './store.mjs';
+import { applePayCategories, isApplePayCapture, readDocument, reconcile, version } from './model.mjs';
+import { append, applePayPreferenceKey, claimDrive, read, setMeta } from './store.mjs';
 
 const scope = 'https://www.googleapis.com/auth/drive.appdata';
 const base = 'https://www.googleapis.com/drive/v3';
@@ -113,6 +113,21 @@ async function createBatch(operations, token) {
   return { id: file.id, ops: operations.map(op => op.id) };
 }
 
+async function planApplePayCategories(db, additions) {
+  const captures = additions.filter(isApplePayCapture);
+  if (!captures.length) return;
+  const since = await read(db, 'meta', applePayPreferenceKey);
+  if (typeof since !== 'string') return;
+  const eligible = new Set(captures.filter(op => op.at >= since).map(op => op.id));
+  if (!eligible.size) return;
+  const current = await read(db, 'personal');
+  for (const op of current) eligible.delete(op.id);
+  if (!eligible.size) return;
+  const fresh = reconcile(current, additions);
+  const revisions = await applePayCategories([...current, ...fresh], eligible);
+  if (revisions.length) return { since, revisions };
+}
+
 export async function syncDrive(db, token, clientId, fetchFiles = remoteFiles, sendBatch = createBatch, driveRequest = request) {
   const { user } = await driveRequest(base + '/about?fields=user(permissionId,emailAddress)', token);
   if (!user?.permissionId) throw new Error('Google Drive could not identify this account.');
@@ -129,7 +144,12 @@ export async function syncDrive(db, token, clientId, fetchFiles = remoteFiles, s
     }));
     for (const batch of batches) for (const id of batch.file.ops) known.add(id);
     const fresh = batches.filter(batch => !cached.has(batch.file.id));
-    if (fresh.length) await append(db, 'personal', fresh.flatMap(batch => batch.operations), fresh.map(batch => batch.file));
+    if (fresh.length) {
+      const additions = fresh.flatMap(batch => batch.operations);
+      const files = fresh.map(batch => batch.file);
+      const applePay = await planApplePayCategories(db, additions);
+      await append(db, 'personal', additions, files, applePay);
+    }
   }
   // Re-read the journal after downloading so this sync can also pick up edits made while it was running.
   const pending = (await read(db, 'personal')).filter(op => !known.has(op.id));

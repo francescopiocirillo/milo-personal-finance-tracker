@@ -1,5 +1,5 @@
 import { accountColors, accountTypes, backup, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
-import { append, openLedger, read, setMeta } from './store.mjs';
+import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
 import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
 
@@ -131,7 +131,7 @@ async function refresh(expected = personal(), { rerender = true } = {}) {
   const result = await read(db, expected);
   if (expected !== personal() || generation !== workspaceChange) return;
   operations = result;
-  data = viewOf([...demoPrefix(), ...operations], { autoCategorizeApplePay });
+  data = viewOf([...demoPrefix(), ...operations]);
   if (rerender) render();
 }
 
@@ -316,10 +316,9 @@ async function saveApplePayPreference(control) {
   const enabled = control.checked;
   control.disabled = true;
   try {
-    await setMeta(db, 'autoCategorizeApplePay', enabled);
+    await setMeta(db, applePayPreferenceKey, enabled ? new Date().toISOString() : null);
     autoCategorizeApplePay = enabled;
-    channel?.postMessage({ setting: 'autoCategorizeApplePay' });
-    await refresh();
+    channel?.postMessage({ setting: applePayPreferenceKey });
   } catch (error) {
     report(error);
   } finally {
@@ -466,13 +465,13 @@ const actions = {
   },
   csv: async () => {
     const sample = demo && page === 'transactions';
-    const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')], { autoCategorizeApplePay }) : data;
+    const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')]) : data;
     download(movementCsv(exportData), 'milo-' + (sample ? 'sample-' : '') + 'transactions-' + day() + '.csv', 'text/csv;charset=utf-8');
     toast('CSV downloaded.');
   },
   backup: async () => {
     const operations = await read(db, 'personal');
-    download(JSON.stringify(backup(operations, { autoCategorizeApplePay }), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
+    download(JSON.stringify(backup(operations), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
     toast('Personal backup downloaded.');
   },
   import: () => $('#backup-picker').click(),
@@ -686,14 +685,16 @@ document.addEventListener('visibilitychange', () => {
 async function init() {
   db = await openLedger();
   const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences, savedAutoCategories] = await Promise.all(
-    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', 'autoCategorizeApplePay'].map(key => read(db, 'meta', key))
+    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', applePayPreferenceKey].map(key => read(db, 'meta', key))
   );
   anchor = savedAnchor ?? await setMeta(db, 'anchor', day());
   demo = sample !== false;
   clientId = savedClientId ?? '';
   binding = savedBinding;
   lastSync = savedSync;
-  autoCategorizeApplePay = savedAutoCategories === true;
+  autoCategorizeApplePay = savedAutoCategories === true
+    ? await migrateApplePayPreference(db)
+    : typeof savedAutoCategories === 'string';
   if (preferences && Object.hasOwn(overviewPeriods, preferences.period)) period = preferences.period;
   if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
   await refresh(personal(), { rerender: false });
@@ -706,9 +707,9 @@ async function init() {
 channel?.addEventListener('message', async event => {
   if (!data) return;
   try {
-    if (event.data?.setting === 'autoCategorizeApplePay') {
-      autoCategorizeApplePay = (await read(db, 'meta', 'autoCategorizeApplePay')) === true;
-      await refresh();
+    if (event.data?.setting === applePayPreferenceKey) {
+      autoCategorizeApplePay = typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
+      if (page === 'settings') render();
     } else if (event.data?.store === personal()) await refresh();
   } catch (error) {
     report(error);

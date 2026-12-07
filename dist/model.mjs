@@ -95,7 +95,7 @@ export function operation(type, record, value, parents = []) {
   return { id: crypto.randomUUID(), type, record, parents: parents.map(parent => parent.id), at: new Date().toISOString(), value };
 }
 
-export function viewOf(operations, { autoCategorizeApplePay = false } = {}) {
+export function viewOf(operations) {
   // A record can have several active revisions when devices edit it independently.
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
@@ -120,38 +120,49 @@ export function viewOf(operations, { autoCategorizeApplePay = false } = {}) {
     if (value) result[type].set(record, { ...value, id: record });
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
-  if (autoCategorizeApplePay) applyApplePayCategories(result, byId);
   return result;
 }
 
-function applyApplePayCategories(data, byId) {
-  const captures = [];
-  for (const entry of data.transaction.values()) {
-    if (entry.kind !== 'expense' || !applePayRecord.test(entry.id)) continue;
-    const original = byId.get(entry.id);
-    if (original?.record !== entry.id || original.value?.subcategory !== applePayReview ||
-      original.value.title === 'Apple Pay purchase') continue;
-    const merchant = original.value.title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-    captures.push({ entry, original, merchant });
-  }
-  captures.sort((a, b) => a.original.at.localeCompare(b.original.at) || a.entry.id.localeCompare(b.entry.id));
+export function isApplePayCapture(op) {
+  return op.type === 'transaction' && op.id === op.record && applePayRecord.test(op.id) &&
+    op.parents.length === 0 && op.value?.kind === 'expense' && op.value.category === applePayCategory &&
+    op.value.subcategory === applePayReview;
+}
 
-  // Derive categories from earlier confirmed purchases so every device can sort the same immutable capture.
+async function applePayCategoryRevision(capture, choice) {
+  // Sync retries and devices using the same category must create the same revision.
+  const key = new TextEncoder().encode(JSON.stringify([capture.id, choice.category, choice.subcategory]));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', key));
+  const id = 'apple-pay-auto-' + Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+  return { ...capture, id, parents: [capture.id], value: { ...capture.value, ...choice } };
+}
+
+export async function applePayCategories(operations, eligible) {
+  if (!eligible.size) return [];
+  const data = viewOf([...seedOps, ...operations]);
+  const captures = operations.filter(isApplePayCapture)
+    .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
   const learned = new Map();
-  for (const { entry, original, merchant } of captures) {
-    const revisions = data.heads.get('transaction:' + entry.id);
-    if (revisions.length !== 1) continue;
-    if (revisions[0].id === original.id) {
-      const category = learned.get(merchant);
-      if (category) data.transaction.set(entry.id, { ...entry, ...category });
-    } else if (entry.category !== applePayCategory) {
-      const category = data.category.get(entry.category);
-      const subcategory = data.subcategory.get(entry.subcategory);
+  const revisions = [];
+  for (const capture of captures) {
+    const title = capture.value.title;
+    if (title === 'Apple Pay purchase') continue;
+    const heads = data.heads.get('transaction:' + capture.record);
+    if (heads?.length !== 1 || heads[0].value?.kind !== 'expense') continue;
+    const merchant = title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    const head = heads[0];
+    if (head.id === capture.id) {
+      const choice = learned.get(merchant);
+      if (choice && eligible.has(capture.id)) revisions.push(applePayCategoryRevision(capture, choice));
+    } else if (head.value.category !== applePayCategory && !head.id.startsWith('apple-pay-auto-')) {
+      const category = data.category.get(head.value.category);
+      const subcategory = data.subcategory.get(head.value.subcategory);
       if (category && subcategory && !category.archived && !subcategory.archived && subcategory.category === category.id) {
         learned.set(merchant, { category: category.id, subcategory: subcategory.id });
       }
     }
   }
+  return Promise.all(revisions);
 }
 
 export function balances(data) {
@@ -333,8 +344,8 @@ export function reconcile(current, additions) {
   return inserted;
 }
 
-export function backup(operations, preferences) {
-  const data = viewOf([...seedOps, ...operations], preferences);
+export function backup(operations) {
+  const data = viewOf([...seedOps, ...operations]);
   const totals = balances(data);
   return {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',

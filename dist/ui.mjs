@@ -353,7 +353,7 @@ function applePaySettings(accounts, autoCategorizeApplePay) {
   return '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Apple Pay</h2>' +
     '<p>Capture contactless iPhone payments with Shortcuts and Google Drive.</p></div></div>' +
     settingRow('tag', '<label for="apple-pay-auto-categories">Automatically categorize purchases</label>',
-      '<span id="apple-pay-category-help">Reuse earlier categories for repeat merchants. This setting is saved on this device.</span>',
+      '<span id="apple-pay-category-help">Reuse categories for new purchases from repeat merchants. This setting is saved on this device.</span>',
       '<input id="apple-pay-auto-categories" class="setting-switch" type="checkbox" role="switch" aria-describedby="apple-pay-category-help"' +
       (autoCategorizeApplePay ? ' checked' : '') + '>') +
     '<div class="drive-settings-body"><p class="help"><a href="' + guide +
