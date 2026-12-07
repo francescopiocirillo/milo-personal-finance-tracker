@@ -6,3 +6,7 @@ Explore using Android automation to send contactless purchases to Milo through i
 
 - Check which notifications include the amount, currency, and merchant for the cards used. Map each configured card to its Milo account.
 - Identify purchases as Google Pay in Milo and prevent duplicate entries when Wallet and the bank both notify the same purchase.
+
+## Buy Me a Coffee in the README
+
+Once my Buy Me a Coffee page is live, add a support link beneath **Open Milo on GitHub Pages** in the README.
