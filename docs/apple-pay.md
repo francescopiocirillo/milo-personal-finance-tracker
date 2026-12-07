@@ -19,8 +19,8 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 
 ## 3. Create the iPhone automation
 
-1. In **Shortcuts → Automation**, add a **Transaction** automation, select a single card under **When I Tap**, and choose **Run Immediately**. [Wallet transaction triggers](https://support.apple.com/en-euro/guide/shortcuts/apd65c67538a/ios)
-2. In the automation, use **Shortcut Input** to get the transaction amount. Multiply the numeric amount in euros by 100 and use **Round Number** to round to the nearest whole number. For example, €12.40 becomes `1240` cents.
+1. In **Shortcuts → Automation → +**, look for the **Wallet** trigger. Some iOS versions call it **Transaction**. If the shortcut editor opens, tap **Edit → Automation** to find the trigger. Select the card associated with your Milo account. Choose **Run Immediately** and tap **Next** if those options appear. In the newer editor, enable the automation using its switch. [Wallet transaction triggers](https://support.apple.com/en-euro/guide/shortcuts/apd65c67538a/ios) · [Automation in the shortcut editor](https://developer.apple.com/videos/play/wwdc2026/310/?time=75)
+2. In the action editor, insert the **Transaction** or **Shortcut Input** variable from the trigger. Tap the inserted variable and select **Amount**. Multiply the numeric amount in euros by 100 and use **Round Number** to round to the nearest whole number. For example, €12.40 becomes `1240` cents.
 3. Format **Current Date** using **Format Date → Custom** and `yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ`. Keep this formatted value for the request. The offset in the timestamp preserves the purchase date in your time zone. [Custom dates in Shortcuts](https://support.apple.com/guide/shortcuts/apd8d9b19184/ios)
 4. Add a **URL** action with the `/exec` deployment URL and a **Get Contents of URL** action. Set the method to **POST** and the request body to **JSON**. Add the fields below. Insert the actual values for your token and account ID, and select the variables you just created for amount and time. [Make a JSON request in Shortcuts](https://support.apple.com/en-lamr/guide/shortcuts/apd58d46713f/ios)
 
@@ -31,7 +31,7 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 | `amountCents` | Number | The rounded amount in cents. |
 | `currency` | Text | The payment currency from Wallet when available. If you enter `EUR` as a fixed value, use this automation only for payments reported in euros. |
 | `occurredAt` | Text | The formatted date from step 3. |
-| `merchant` | Text | The merchant field from **Shortcut Input**, if Wallet provides it. Leave this out if the field is unavailable. |
+| `merchant` | Text | The merchant field from **Transaction** or **Shortcut Input**, if Wallet provides it. Leave this out if the field is unavailable. |
 
 5. To see delivery failures, read the `ok` value from the response and use **Show Notification** when it is false. The action may also prompt you to allow access to the Google script on its first run.
 6. After a contactless payment, open Milo, reconnect Google Drive if needed, and select **Sync now**. Find the purchase under **Transactions**. Search for `Captured from Apple Pay` to see captured purchases.
@@ -53,6 +53,6 @@ Use an iPhone Shortcuts automation to record contactless Wallet payments in euro
 | The request returns `invalid-payment` | Check that `amountCents` is a positive number with no decimals, `currency` is `EUR`, and the timestamp includes a time zone. |
 | The request returns `busy-retry` or `drive-unavailable` | Retry with the same fields. If the error persists, run **checkApplePaySetup** in Apps Script and check the Drive API in the linked project. |
 | The script returns `ok: true` and Milo shows no purchase | Check that Apps Script runs under the same Google account and Cloud project as Milo and that Milo has finished a Drive sync. |
-| No automation ran | Open the automation in Shortcuts and confirm the selected card and **Run Immediately** setting. Test with a contactless purchase on the iPhone. |
+| No automation ran | Open the automation in Shortcuts and confirm the selected card and that the automation is enabled to run automatically. Test with a contactless purchase on the iPhone. |
 
 To stop capturing payments, disable the Wallet automation in Shortcuts. To replace the capture token, update the script property and the shortcut together.
