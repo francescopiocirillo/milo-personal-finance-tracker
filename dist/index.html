@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f8f4">
+  <meta name="description" content="Your personal finance workspace. Track income, spending, and balances across your accounts.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Milo — Personal finance</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/ledger.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar" id="sidebar" aria-label="Workspace navigation"></aside>
+  <div class="workspace">
+    <header class="topbar" id="topbar"></header>
+    <main id="main" tabindex="-1" aria-busy="true"><p class="loading">Opening Milo…</p></main>
+  </div>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Workspace navigation"></nav>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <input type="file" id="backup-picker" accept=".json,application/json" hidden>
+  <noscript>Milo needs JavaScript to store and display your transactions.</noscript>
+</body>
+</html>

@@ -1,0 +1,374 @@
+import { asDate, balances, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor } from './model.mjs';
+
+export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+
+const paths = {
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  wallet: '<path d="M20 8V5a1 1 0 0 0-1.3-1L5.5 7A2.8 2.8 0 0 0 3 10v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2m-16-8h14a2 2 0 0 1 2 2v2"/><path d="M21 12h-5a2 2 0 0 0 0 4h5a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1Z"/>',
+  bank: '<path d="M3 9h18L12 3 3 9Zm1 12h16M6 17v-5m6 5v-5m6 5v-5"/>',
+  tag: '<path d="M20.7 13.3 13 21l-9-9V4h8l8.7 8.7a.4.4 0 0 1 0 .6ZM8.1 8.1h.01"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .4 1.9l.1.1-2 2-.1-.1a1.7 1.7 0 0 0-1.9-.4 1.7 1.7 0 0 0-1 1.5v.1h-2.8v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.4l-.1.1-2-2 .1-.1a1.7 1.7 0 0 0 .4-1.9 1.7 1.7 0 0 0-1.5-1.1h-.1v-2.8h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.4-1.9l-.1-.1 2-2 .1.1a1.7 1.7 0 0 0 1.9.4 1.7 1.7 0 0 0 1.1-1.5v-.1h2.8v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.4l.1-.1 2 2-.1.1a1.7 1.7 0 0 0-.4 1.9 1.7 1.7 0 0 0 1.5 1h.1v2.8h-.1a1.7 1.7 0 0 0-1.5 1.1Z" transform="translate(-1.5 -.45)"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/>',
+  coins: '<circle cx="9" cy="9" r="5.5"/><path d="M13.5 8a6 6 0 1 1-5.7 6.6M9 7v4"/>',
+  down: '<path d="M7 6h11v11M18 6 6 18" transform="rotate(90 12 12)"/>',
+  up: '<path d="M6 17 18 5m-8 0h8v8"/>',
+  transfer: '<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 1 1 .8-8.9 5.2 5.2 0 0 1 10.1 1.2h.3a3.9 3.9 0 0 1 0 7.7Z"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  coffee: '<path d="M4 8h12v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8Zm12 1h2a2 2 0 0 1 0 4h-2M3 21h16M8 3v2m4-2v2"/>',
+  home: '<path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/>',
+  train: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M9 15h.01M15 15h.01M8 18l-2 3m10-3 2 3"/>',
+  sparkle: '<path d="M12 2.5 14.5 9.5 21.5 12 14.5 14.5 12 21.5 9.5 14.5 2.5 12 9.5 9.5 12 2.5Z"/>',
+  bag: '<path d="M5 8h14l1.5 13h-17L5 8Zm4 2V6a3 3 0 0 1 6 0v4"/>',
+  heart: '<path d="M20 5.5a4.5 4.5 0 0 0-6.4 0L12 7l-1.6-1.5A4.5 4.5 0 0 0 4 12l8 8 8-8a4.5 4.5 0 0 0 0-6.5Z"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/>',
+  cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  safe: '<rect x="3.5" y="4.5" width="17" height="14" rx="2"/><path d="M7.5 18.5V21m9-2.5V21M7 9v5"/><circle cx="14" cy="11.5" r="2.5"/>',
+  lab: '<path d="M9 3h6m-5 0v6l-5 8a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-8V3M8 14h8"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  edit: '<path d="m14 6 4 4M4 20l5-1 11-11a1.4 1.4 0 0 0 0-2l-2-2a1.4 1.4 0 0 0-2 0L5 15l-1 5Z"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  upload: '<path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  refresh: '<path d="M20 9a8 8 0 1 0 .1 5m.9-10v5h-5"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/>',
+  archive: '<path d="M5 8v12h14V8M3 4h18v4H3zm6 8h6"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+  alert: '<path d="M12 3 2.6 20h18.8L12 3Zm0 6v5m0 3h.01"/>',
+  eye: '<path d="M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'
+};
+export const icon = (name, size = 18) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] ?? paths.tag) + '</svg>';
+export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10 11h12c5 0 8 3.5 8 8v19H18c-4.5 0-8-3.5-8-8V11Z" fill="currentColor"/><path d="M38 12h-3v26h-2v3h5V12Z" fill="currentColor"/><path d="M15 19h8m-8 5h8" stroke="#dce8cb" stroke-width="2" stroke-linecap="round"/></svg>';
+
+export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'], ['calendar', 'Calendar', 'calendar'],
+  ['accounts', 'Accounts', 'wallet'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
+export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
+export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction' };
+export const kindNames = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
+const ordinal = new Intl.PluralRules('en', { type: 'ordinal' });
+const ordinals = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
+const spendColors = ['#54755c', '#bb9456', '#658b9b', '#a17074', '#8676a2', '#81936d', '#737e87', '#ab765e'];
+const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const longDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+const calendarDateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const compactAmount = new Intl.NumberFormat('en-IE', { notation: 'compact', maximumFractionDigits: 2 });
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const shortDate = value => dateFormat.format(asDate(value));
+export const displayDate = value => longDate.format(asDate(value));
+
+export function button(text, action, { type = 'secondary', symbol, attrs = '' } = {}) {
+  return '<button type="button" class="button ' + type + '" data-action="' + action + '" ' + attrs + '>' + (symbol ? icon(symbol, 17) : '') + '<span>' + escape(text) + '</span></button>';
+}
+
+export function link(text, path) {
+  return '<a class="text-link" href="#' + path + '">' + escape(text) + '</a>';
+}
+
+export function badge(symbol, color, size = '') {
+  return '<span class="badge ' + escape(color) + ' ' + size + '">' + icon(symbol) + '</span>';
+}
+
+export function accountIcon(kind) {
+  return ({ Checking: 'bank', Savings: 'safe', Cash: 'cash', Credit: 'card' })[kind] ?? 'wallet';
+}
+
+export function chrome(page, demo, driveLine, online) {
+  const links = (items, mobile = false) => items.map(([id, label, name]) =>
+    '<a href="#' + id + '" class="nav-link" ' + (id === page ? 'aria-current="page"' : '') + '>' +
+    icon(name) + '<span>' + (mobile && id === 'transactions' ? 'Activity' : label) + '</span></a>').join('');
+  const brand = '<a class="brand" href="#overview"><span class="brand-mark">' + emblem + '</span><span class="brand-name">Milo<small>Personal finance</small></span></a>';
+  return {
+    sidebar: brand + '<nav class="side-nav" aria-label="Pages"><p class="side-label">Workspace</p>' + links(pages.slice(0, -1)) +
+      '<div class="side-divider"></div>' + links(pages.slice(-1)) + '</nav><div class="side-footer"><a class="drive-card" href="#settings" data-action="drive-settings">' +
+      '<span class="drive-icon">' + icon('cloud', 19) + '</span><span><strong>Google Drive</strong><small>' + escape(driveLine) + '</small></span>' + icon('chevron', 14) +
+      '</a><div class="local-status"><i></i>' + (online ? 'Stored on this device' : 'Offline · changes saved locally') + '</div></div>',
+    top: '<div class="mobile-brand">' + brand + '</div><div class="breadcrumb">' + icon('grid', 15) + '<span>Workspace</span>' + icon('chevron', 13) +
+      '<strong>' + labels[page] + '</strong></div>' + button('New transaction', 'new-transaction', { type: 'primary', symbol: 'plus', attrs: 'data-shortcut="N"' }),
+    mobile: links(pages, true),
+    demo: demo ? '<div class="demo-strip">' + icon('lab', 18) + '<span><strong>Sample data</strong><span>Explore Milo with an example workspace.</span></span>' + button('Use my data', 'personal', { type: 'demo-button' }) + '</div>' : ''
+  };
+}
+
+export function pageHeading(title, caption, action = '') {
+  return '<div class="page-heading"><div><h1>' + title + '</h1><p>' + caption + '</p></div>' + action + '</div>';
+}
+
+function metric(title, amount, iconName, color, caption, first = false) {
+  return '<article class="metric ' + (first ? 'metric-lead' : '') + '"><div class="metric-top"><h2>' + title + '</h2>' + badge(iconName, color, 'small') +
+    '</div><div class="metric-value">' + euros(amount) + '</div><p>' + caption + '</p></article>';
+}
+
+function empty(symbol, title, caption, action = '') {
+  return '<div class="empty">' + badge(symbol, 'green') + '<strong>' + title + '</strong><p>' + caption + '</p>' + action + '</div>';
+}
+
+function chart(data, range) {
+  const buckets = chartBuckets(data, range);
+  const max = Math.max(...buckets.flatMap(x => [x.income, x.expense]));
+  const unit = 10 ** Math.floor(Math.log10(Math.max(100, max) / 4));
+  const step = Math.ceil(Math.max(400, max) / 4 / unit) * unit;
+  const ceiling = step * 4;
+  const axis = val => val >= 100000 ? '€' + Number((val / 100000).toFixed(2)) + 'k' : '€' + val / 100;
+  const bars = buckets.map(({ start, end, includedFrom, includedTo, income, expense }) => {
+    const week = 'Mon ' + shortDate(start) + ' – Sun ' + shortDate(end);
+    const included = start !== includedFrom || end !== includedTo ?
+      'Included: ' + shortDate(includedFrom) + (includedFrom === includedTo ? '' : ' – ' + shortDate(includedTo)) : '';
+    const summary = week + '. ' + (included ? included + '. ' : '') + 'Income ' + euros(income) + ', expenses ' + euros(expense);
+    return '<div class="bar-group" tabindex="0" role="img" aria-label="' + escape(summary) + '">' +
+      '<div class="bar-pair"><i class="income-bar" style="--height:' + (income ? Math.max(1.6, income / ceiling * 100) : 0) + '%"></i>' +
+      '<i class="expense-bar" style="--height:' + (expense ? Math.max(1.6, expense / ceiling * 100) : 0) + '%"></i></div>' +
+      '<div class="chart-date">' + shortDate(start) + '</div><div class="chart-tip" aria-hidden="true"><strong>' + week +
+      '</strong>' + (included ? '<span>' + included + '</span>' : '') + '<span>Income ' + euros(income) + '</span><span>Expenses ' + euros(expense) + '</span></div></div>';
+  }).join('');
+  return '<div class="chart"><div class="axis" aria-hidden="true">' + [4, 3, 2, 1, 0].map(i => '<span>' + axis(i * step) + '</span>').join('') +
+    '</div><div class="plot-scroll"><div class="plot" style="min-width:' + buckets.length * 52 + 'px"><div class="chart-lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>' +
+    bars + '</div></div></div>';
+}
+
+function accountRow(item, totals, large = false) {
+  const amount = totals.get(item.id);
+  return '<button type="button" data-action="' + (large ? 'edit-record' : 'account-history') + '" data-type="account" data-id="' + escape(item.id) +
+    '" class="account-row">' + badge(accountIcon(item.kind), item.color) + '<span class="entry-text"><strong>' +
+    escape(item.name) + '</strong><small>' + item.kind + (item.archived ? ' · Archived' : '') + '</small></span><strong class="account-amount">' +
+    euros(amount) + '</strong>' + (large ? icon('chevron', 16) : '') + '</button>';
+}
+
+function entryCategory(entry, data) {
+  if (entry.kind === 'income') return { name: 'Income', sub: '', icon: 'up', color: 'green' };
+  if (entry.kind === 'transfer') return { name: 'Transfer', sub: '', icon: 'transfer', color: 'blue' };
+  const category = data.category.get(entry.category);
+  return { name: category?.name ?? 'Unknown category', sub: data.subcategory.get(entry.subcategory)?.name ?? '', icon: category?.icon ?? 'tag', color: category?.color ?? 'slate' };
+}
+
+export function transactionTable(entries, data) {
+  return '<table class="transactions-table"><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Account</th><th scope="col">Date</th><th scope="col">Amount</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead><tbody>' +
+    entries.map(entry => {
+      const cat = entryCategory(entry, data);
+      const account = data.account.get(entry.account)?.name ?? 'Unknown account';
+      const to = data.account.get(entry.to)?.name ?? 'Unknown account';
+      const amount = (entry.kind === 'expense' ? '−' : entry.kind === 'income' ? '+' : '') + euros(entry.amount);
+      const where = entry.kind === 'transfer' ? account + ' → ' + to : account;
+      return '<tr><td><button class="entry-button" type="button" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) +
+        '">' + badge(cat.icon, cat.color) + '<span class="entry-text"><strong>' + escape(entry.title) + '</strong><small class="mobile-date">' +
+        shortDate(entry.date) + ' · ' + escape(cat.sub || cat.name) + '</small></span></button></td><td><span class="tag ' + escape(cat.color) + '" title="' +
+        escape(cat.name) + '">' + escape(cat.sub || cat.name) + '</span></td><td class="entry-account">' + escape(where) + '</td><td class="entry-date">' +
+        displayDate(entry.date) + '</td><td class="entry-amount ' + entry.kind + '">' + amount + '</td><td><button type="button" class="icon-button row-edit" title="Edit transaction" aria-label="Edit ' +
+        escape(entry.title) + '" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) + '">' + icon('chevron', 15) + '</button></td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function spendingPanel(data, entries, total, selectedCategory) {
+  const heading = '<div class="panel-heading"><div><h2>Spending by category</h2><p>Share of expenses in this period</p></div></div>';
+  if (!total) return '<section class="panel spending">' + heading + empty('tag', 'No expenses in this period', 'Expenses will appear here by category.') + '</section>';
+  const byCategory = new Map();
+  for (const entry of entries) {
+    if (entry.kind === 'expense') byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + entry.amount);
+  }
+  const breakdown = [...byCategory].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id, amount], index) => ({
+    id, amount, share: amount / total * 100, name: data.category.get(id)?.name ?? 'Unknown category', color: spendColors[index % spendColors.length]
+  }));
+  const selected = breakdown.find(item => item.id === selectedCategory);
+  const displayShare = share => (share < 0.1 ? '<0.1' : Number(share.toFixed(1))) + '%';
+  let offset = 0;
+  const segments = breakdown.map(item => {
+    const circle = '<circle class="spend-slice' + (item === selected ? ' selected' : '') + '" data-action="select-spending" data-id="' + escape(item.id) +
+      '" cx="60" cy="60" r="48" pathLength="100" stroke="' + item.color + '" stroke-dasharray="' + item.share + ' 100" stroke-dashoffset="' +
+      (-offset) + '"><title>' + escape(item.name + ' · ' + displayShare(item.share)) + '</title></circle>';
+    offset += item.share;
+    return circle;
+  }).join('');
+  const rows = breakdown.map(item => '<button type="button" class="spend-row" data-action="select-spending" data-id="' + escape(item.id) +
+    '" aria-pressed="' + (item === selected) + '"><i style="--slice:' + item.color + '" aria-hidden="true"></i><span class="spend-name">' + escape(item.name) +
+    '</span><strong>' + euros(item.amount) + '</strong><span class="spend-share">' + escape(displayShare(item.share)) + '</span></button>').join('');
+  return '<section class="panel spending">' + heading + '<div class="spend-body"><div class="donut' + (selected ? ' has-selection' : '') +
+    '"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="spend-ring" cx="60" cy="60" r="48"/><g transform="rotate(-90 60 60)">' +
+    segments + '</g></svg><div class="donut-label"><span>' + escape(selected?.name ?? 'Total expenses') + '</span><strong>' +
+    euros(selected?.amount ?? total) + '</strong>' + (selected ? '<small>' + escape(displayShare(selected.share)) + ' of expenses</small>' : '') +
+    '</div></div><div class="spend-list" aria-label="Expense categories">' + rows + '</div></div><div class="spend-footer">' +
+    button(selected ? 'View transactions' : 'View expenses', 'category-history', {
+      type: 'quiet', attrs: 'data-id="' + escape(selected?.id ?? '') + '"'
+    }) + '</div></section>';
+}
+
+export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '' } = {}) {
+  const entries = orderedTransactions(data);
+  const range = rangeFor(period, undefined, payDay);
+  const scoped = inRange(entries, range);
+  const { income, expense } = flow(scoped);
+  const totalByAccount = balances(data);
+  const accounts = [...data.account.values()].sort((a, b) => a.archived - b.archived || totalByAccount.get(b.id) - totalByAccount.get(a.id));
+  const total = [...totalByAccount.values()].reduce((sum, num) => sum + num, 0);
+  const payControl = period === 'cycle' ? '<label class="cycle-control"><span>Starts on</span><select id="pay-day" aria-label="Pay cycle start day">' +
+    Array.from({ length: 31 }, (_, i) => i + 1).map(value => option(value, value + ordinals[ordinal.select(value)], payDay)).join('') + '</select></label>' : '';
+  const controls = '<div class="overview-controls"><label class="period-control">' + icon('calendar', 17) + '<span class="sr-only">Overview period</span><select id="overview-period">' +
+    Object.entries(overviewPeriods).map(([id, label]) => option(id, label, period)).join('') + '</select></label>' + payControl + '</div>';
+  const caption = period === 'cycle' ? 'Since ' + shortDate(range.start) : overviewPeriods[period];
+  return pageHeading('Overview', 'Balances across your accounts and activity for the selected period.', controls) +
+    '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger'), true) +
+    metric('Income', income, 'up', 'green', caption) + metric('Expenses', expense, 'down', 'gold', caption) + '</div>' +
+    '<section class="panel cashflow"><div class="panel-heading"><div><h2>Weekly cash flow</h2><p>' + shortDate(range.start) + ' – ' + displayDate(range.end) +
+    '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
+    (income || expense ? chart(scoped, range) + '<p class="chart-note">Weeks run Monday to Sunday. The first and last week include only dates in the selected period.</p>' :
+      empty('list', 'No cash flow in this period', 'Income and expenses will appear here.')) + '</section>' +
+    '<div class="overview-grid">' + spendingPanel(data, scoped, expense, selectedCategory) +
+    '<section class="panel accounts-overview"><div class="panel-heading"><div><h2>Accounts</h2><p>Where your money lives</p></div>' + link('View all', 'accounts') + '</div>' +
+    (accounts.length ? '<div class="account-list">' + accounts.slice(0, 4).map(item => accountRow(item, totalByAccount)).join('') + '</div>' :
+      empty('wallet', 'Set up your first account', 'Add a bank account, savings, or cash wallet.', button('Add account', 'new-account', { symbol: 'plus' }))) + '</section></div>' +
+    '<section class="panel overview-transactions"><div class="panel-heading"><div><h2>Recent transactions</h2><p>Your latest activity across accounts</p></div>' + link('View all', 'transactions') +
+    '</div>' + (entries.length ? transactionTable(entries.slice(0, 5), data) :
+    empty('list', 'No transactions yet', 'Add your first income, expense, or transfer.', button('New transaction', 'new-transaction', { symbol: 'plus' }))) + '</section>';
+}
+
+function calendarAmount(kind, amount) {
+  if (!amount) return '';
+  const sign = kind === 'income' ? '+' : '−';
+  return '<span class="calendar-amount ' + kind + '"><span class="calendar-exact">' + sign + euros(amount) +
+    '</span><span class="calendar-compact">' + sign + compactAmount.format(amount / 100) + '</span></span>';
+}
+
+export function calendarPage(data, selectedDate, today = day()) {
+  const { start, end, days } = monthGrid(selectedDate);
+  const entries = inRange(orderedTransactions(data), { start, end }).filter(entry => entry.kind !== 'transfer');
+  const dailyEntries = new Map();
+  for (const entry of entries) {
+    if (!dailyEntries.has(entry.date)) dailyEntries.set(entry.date, []);
+    dailyEntries.get(entry.date).push(entry);
+  }
+  const month = monthFormat.format(asDate(start));
+  const totals = flow(entries);
+  const cells = days.map(date => {
+    const outside = date < start || date > end;
+    const selected = date === selectedDate;
+    const { income, expense } = flow(dailyEntries.get(date) ?? []);
+    const label = calendarDateFormat.format(asDate(date)) + (outside ? '. Open ' + monthFormat.format(asDate(date)) :
+      '. Income ' + euros(income) + '. Expenses ' + euros(expense));
+    return '<button type="button" class="calendar-day' + (outside ? ' outside' : '') + '" data-action="select-calendar-day" data-date="' + date +
+      '" aria-label="' + escape(label) + '" aria-pressed="' + selected + '" tabindex="' + (selected ? 0 : -1) + '"' +
+      (date === today ? ' aria-current="date"' : '') + '><span class="calendar-number">' + Number(date.slice(-2)) +
+      '</span><span class="calendar-amounts" aria-hidden="true">' + calendarAmount('income', income) + calendarAmount('expense', expense) + '</span></button>';
+  }).join('');
+  const selectedEntries = dailyEntries.get(selectedDate) ?? [];
+  const selectedHeading = calendarDateFormat.format(asDate(selectedDate));
+  const add = selectedDate <= today ? button('Add transaction', 'new-transaction', {
+    symbol: 'plus', attrs: 'data-date="' + selectedDate + '"'
+  }) : '';
+  return pageHeading('Calendar', 'See income and expenses by day.') +
+    '<section class="panel calendar-panel" aria-labelledby="calendar-month"><div class="panel-heading calendar-header"><h2 id="calendar-month">' + month +
+    '</h2><div class="calendar-controls">' +
+    button('Previous', 'calendar-month', { attrs: 'data-step="-1" aria-label="Previous month"' }) +
+    button('Today', 'calendar-month', { attrs: 'data-step="0"' }) +
+    button('Next', 'calendar-month', { attrs: 'data-step="1" aria-label="Next month"' }) +
+    '</div></div><div class="calendar-totals" aria-label="Month totals"><span>Income <strong class="income">' + euros(totals.income) +
+    '</strong></span><span>Expenses <strong class="expense">' + euros(totals.expense) +
+    '</strong></span></div><div class="calendar-weekdays" aria-hidden="true">' +
+    weekdays.map(name => '<span>' + name.slice(0, 3) + '</span>').join('') +
+    '</div><div class="calendar-grid" role="group" aria-labelledby="calendar-month">' + cells + '</div></section>' +
+    '<section class="panel calendar-details"><div class="panel-heading"><div><h2>' + selectedHeading + '</h2>' + (selectedEntries.length ?
+      '<p>' + selectedEntries.length + (selectedEntries.length === 1 ? ' transaction' : ' transactions') + '</p>' : '') + '</div>' + add + '</div>' +
+    (selectedEntries.length ? transactionTable(selectedEntries, data) : '<p class="calendar-empty">No income or expenses recorded for this day.</p>') +
+    '</section>';
+}
+
+export function option(value, label, selected) {
+  return '<option value="' + escape(value) + '"' + (value === selected ? ' selected' : '') + '>' + escape(label) + '</option>';
+}
+
+export function transactions(data, filters, results) {
+  const search = '<label class="search-control">' + icon('search', 17) + '<span class="sr-only">Search transactions</span><input id="transaction-search" type="search" placeholder="Search transactions" value="' +
+    escape(filters.search) + '"></label>';
+  const accountSelect = '<label class="filter-field"><span>Account</span><select id="filter-account">' + option('', 'All accounts', filters.account) +
+    [...data.account.values()].map(item => option(item.id, item.name, filters.account)).join('') + '</select></label>';
+  const categorySelect = '<label class="filter-field"><span>Category</span><select id="filter-category">' + option('', 'All categories', filters.category) +
+    [...data.category.values()].map(item => option(item.id, item.name, filters.category)).join('') + '</select></label>';
+  return pageHeading('Transactions', 'Find, review, and edit your financial activity.', button('Export CSV', 'csv', { symbol: 'download' })) +
+    '<section class="panel list-panel"><div class="list-controls"><div class="list-controls-top"><div class="tabs" aria-label="Transaction type">' +
+    [['', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([value, name]) =>
+      button(name, 'filter-type', { type: 'tab', attrs: 'data-kind="' + value + '" aria-pressed="' + (value === filters.kind) + '"' })).join('') +
+    '</div>' + search + '</div><div class="filters">' + accountSelect + categorySelect +
+    '<label class="filter-field date-filter"><span>From</span><input id="filter-from" type="date" value="' + escape(filters.from) + '"></label>' +
+    '<label class="filter-field date-filter"><span>To</span><input id="filter-to" type="date" value="' + escape(filters.to) + '"></label>' +
+    '<div class="clear-filters">' + (Object.values(filters).some(Boolean) ? button('Clear filters', 'clear-filters', { type: 'quiet' }) : '') +
+    '</div></div></div><div id="transaction-results">' + results + '</div></section>';
+}
+
+export function transactionResults(entries, data, page, filtered) {
+  const limit = 20;
+  const total = entries.length;
+  const current = Math.min(page, Math.max(0, Math.ceil(total / limit) - 1));
+  if (!total) return filtered ? empty('search', 'No matching transactions', 'Try a different search or clear the filters.') :
+    empty('list', 'No transactions yet', 'Add your first income, expense, or transfer.', button('New transaction', 'new-transaction', { symbol: 'plus' }));
+  return transactionTable(entries.slice(current * limit, (current + 1) * limit), data) +
+    '<div class="list-footer"><span>' + (current * limit + 1) + '–' + Math.min(total, (current + 1) * limit) + ' of ' + total + '</span><div>' +
+    button('Previous', 'page-prev', { attrs: current === 0 ? 'disabled' : '' }) +
+    button('Next', 'page-next', { attrs: (current + 1) * limit >= total ? 'disabled' : '' }) + '</div></div>';
+}
+
+export function accountsPage(data) {
+  const accounts = [...data.account.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const totalByAccount = balances(data);
+  const group = (archived, title) => {
+    const items = accounts.filter(account => account.archived === archived);
+    return items.length ? '<section class="panel account-group"><div class="panel-heading"><div><h2>' + title + '</h2><p>' +
+      (archived ? 'Balances still count toward your total.' : 'Balances include opening amounts and recorded movements.') +
+      '</p></div></div>' + items.map(account => accountRow(account, totalByAccount, true)).join('') + '</section>' : '';
+  };
+  return pageHeading('Accounts', 'Track the balance of each bank account, card, or cash wallet.', button('Add account', 'new-account', { type: 'primary', symbol: 'plus' })) +
+    (accounts.length ? group(false, 'Active accounts') + group(true, 'Archived accounts') :
+      '<section class="panel">' + empty('wallet', 'No accounts yet', 'Add an account and enter the balance you are starting from.', button('Add account', 'new-account', { symbol: 'plus' })) + '</section>');
+}
+
+export function categoriesPage(data) {
+  const cats = [...data.category.values()].sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
+  const allSubs = [...data.subcategory.values()];
+  return pageHeading('Categories', 'Group expenses by category and subcategory.', button('Add category', 'new-category', { type: 'primary', symbol: 'plus' })) +
+    '<div class="category-grid">' + cats.map(cat => {
+      const subs = allSubs.filter(item => item.category === cat.id).sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
+      return '<section class="panel category-card"><div class="category-head">' + badge(cat.icon, cat.color) + '<div><h2>' +
+        escape(cat.name) + '</h2><p>' + (cat.archived ? 'Archived' : subs.filter(item => !item.archived).length + ' active subcategories') +
+        '</p></div><button type="button" class="icon-button" aria-label="Edit ' + escape(cat.name) + '" data-action="edit-record" data-type="category" data-id="' +
+        escape(cat.id) + '">' + icon('edit', 16) + '</button></div><div class="subcategory-list">' +
+        subs.map(sub => '<button type="button" class="sub-item" data-action="edit-record" data-type="subcategory" data-id="' + escape(sub.id) +
+          '"><span>' + escape(sub.name) + (sub.archived ? ' <small>Archived</small>' : '') + '</span>' + icon('chevron', 14) + '</button>').join('') +
+        '</div>' + (!cat.archived ? button('Add subcategory', 'new-subcategory', { type: 'quiet', symbol: 'plus', attrs: 'data-id="' + escape(cat.id) + '"' }) : '') + '</section>';
+    }).join('') + '</div>';
+}
+
+function settingRow(symbol, title, copy, action) {
+  return '<div class="setting-row">' + badge(symbol, 'green') + '<div><strong>' + title + '</strong><p>' + copy + '</p></div>' + action + '</div>';
+}
+
+export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin }) {
+  const disconnect = button('Disconnect', 'disconnect');
+  const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) + disconnect : clientId ?
+    button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) : '';
+  return pageHeading('Settings', 'Manage your data, backups, and device access.') +
+    '<div class="settings-grid"><section id="drive-settings" class="panel settings-panel"><div class="panel-heading"><div><h2>Google Drive sync</h2><p>Keep this ledger in sync across your devices.</p></div>' +
+    '<span class="status-chip' + (connected ? ' live' : '') + '">' + escape(demo ? 'Sample workspace' : driveLine) + '</span></div>' +
+    (demo ? settingRow('cloud', 'Sync your personal workspace', 'Switch to your own data to connect a Google account.', button('Use my data', 'personal', { type: 'primary' })) :
+      '<div class="drive-settings-body">' +
+      (binding ? '<p class="drive-summary">Google account: <strong>' + escape(binding.email || 'Linked') + '</strong>' + (lastSync ? '<br>Last successful sync: ' +
+        escape(new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSync))) : '') + '</p>' : '') +
+      (driveError ? '<p class="form-error" role="alert">' + escape(driveError) + '</p>' : '') +
+      '<div class="settings-actions">' + driveActions + '</div><details class="setup"' + (clientId ? '' : ' open') + '><summary>' +
+      (clientId ? 'OAuth setup' : 'Set up Google Drive') + '</summary><ol><li>In <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a>, create or select a project and enable the <strong>Google Drive API</strong>.</li>' +
+      '<li>Configure Google Auth Platform. If the audience is in testing, add your Google account under <strong>Test users</strong>. Allow the <code>drive.appdata</code> scope.</li>' +
+      '<li>Create a <strong>Web application</strong> OAuth client. Add <code class="origin">' + escape(origin) + '</code> under <strong>Authorized JavaScript origins</strong>.</li>' +
+      '<li>Paste the same client ID on each device, then connect the same Google account.</li></ol><form id="drive-config" class="client-form">' +
+      '<label>OAuth client ID<input name="client" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="…apps.googleusercontent.com" value="' +
+      escape(clientId) + '"' + (binding ? ' readonly' : ' required') + '></label>' + (binding ? '' : '<button type="submit" class="button secondary">Save client ID</button>') +
+      '</form><p class="help">Sync runs while Milo is open and connected. Reconnect after the Google session expires. Keep a JSON backup for independent access to your data.</p></details></div>') + '</section>' +
+    '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Data and backups</h2><p>Keep a copy of your ledger in open formats.</p></div></div>' +
+    settingRow('download', 'Export transactions', 'Download a CSV for Excel, Numbers, or a text editor.', button('Export CSV', 'csv')) +
+    settingRow('archive', 'Download full backup', 'Save the personal ledger, its opening balances, and its change history as JSON.', button('Download JSON', 'backup')) +
+    settingRow('upload', 'Restore a backup', 'Merge a Milo JSON backup into your personal workspace.', button('Import JSON', 'import')) +
+    settingRow('alert', 'Review sync conflicts', conflicts ? conflicts + ' records have competing versions.' : 'No conflicting edits to review.', button('Review conflicts', 'conflicts', { attrs: conflicts ? '' : 'disabled' })) + '</section>' +
+    '<section class="panel settings-panel"><div class="panel-heading"><div><h2>App and workspace</h2><p>Use Milo on your desktop and phone.</p></div></div>' +
+    settingRow('phone', 'Install Milo', installed ? 'Milo is open as an installed app.' : 'Add Milo as an app for fast, offline access.', button('Install options', 'install')) +
+    settingRow('lab', 'Sample workspace', demo ? 'You are viewing example data.' : 'Explore examples in a separate workspace.',
+      button(demo ? 'Use my data' : 'View sample data', demo ? 'personal' : 'demo')) + '</section></div>';
+}

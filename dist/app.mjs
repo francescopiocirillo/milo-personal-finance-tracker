@@ -1,0 +1,683 @@
+import { accountTypes, backup, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
+import { append, openLedger, read, setMeta } from './store.mjs';
+import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
+
+const $ = selector => document.querySelector(selector);
+const dialog = $('#dialog');
+const main = $('#main');
+const defaultFilters = () => ({ search: '', kind: '', account: '', category: '', from: '', to: '' });
+let db;
+let operations;
+let data;
+let demo = true;
+let anchor;
+let page = 'overview';
+let period = '30';
+let payDay = defaultPayDay;
+let spendingCategory = '';
+let calendarDate = day();
+let filters = defaultFilters();
+let listPage = 0;
+let clientId = '';
+let binding;
+let lastSync;
+let driveError = '';
+let token;
+let syncBusy = false;
+let syncTimer;
+let identityReady = false;
+let installPrompt;
+let modal;
+let restoreFocus;
+let workspaceChange = 0;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ledger-changes') : null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const personal = () => demo ? 'demo' : 'personal';
+const demoPrefix = () => demo ? [...seedOps, ...demoOps(anchor)] : seedOps;
+const connected = () => token && token.expires > Date.now();
+const optionPlaceholder = (caption, selection) => option('', caption, selection).replace('value=""', 'value="" disabled');
+
+function driveLine() {
+  if (demo) return 'Sync off';
+  if (!navigator.onLine) return 'Offline';
+  if (syncBusy) return 'Syncing…';
+  if (connected()) return 'Connected';
+  if (binding) return 'Reconnect to sync';
+  return 'Sync off';
+}
+
+function render() {
+  const view = chrome(page, demo, driveLine(), navigator.onLine);
+  $('#sidebar').innerHTML = view.sidebar;
+  $('#topbar').innerHTML = view.top;
+  $('#mobile-nav').innerHTML = view.mobile;
+  const conflicts = data.conflicts.length ? '<div class="conflict-strip">' + icon('alert', 18) + '<span>' +
+    data.conflicts.length + (data.conflicts.length === 1 ? ' record has' : ' records have') +
+    ' competing versions.</span>' + button('Review conflicts', 'conflicts', { type: 'quiet' }) + '</div>' : '';
+  const shown = {
+    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory }), transactions: () => transactions(data, filters, renderResults()),
+    calendar: () => calendarPage(data, calendarDate),
+    accounts: () => accountsPage(data), categories: () => categoriesPage(data),
+    settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
+      driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin })
+  };
+  main.innerHTML = view.demo + conflicts + shown[page]();
+  main.removeAttribute('aria-busy');
+  document.title = labels[page] + ' · Milo';
+}
+
+function shownEntries() {
+  const query = filters.search.trim().toLowerCase();
+  return orderedTransactions(data).filter(item => {
+    if (filters.kind && item.kind !== filters.kind) return false;
+    if (filters.account && item.account !== filters.account && item.to !== filters.account) return false;
+    if (filters.category && item.category !== filters.category) return false;
+    if ((filters.from && item.date < filters.from) || (filters.to && item.date > filters.to)) return false;
+    if (!query) return true;
+    return [
+      item.title, item.notes, data.account.get(item.account)?.name, data.account.get(item.to)?.name,
+      data.category.get(item.category)?.name, data.subcategory.get(item.subcategory)?.name, kindNames[item.kind]
+    ].some(value => value?.toLowerCase().includes(query));
+  });
+}
+
+function renderResults() {
+  return transactionResults(shownEntries(), data, listPage, Object.values(filters).some(Boolean));
+}
+
+function go(id) {
+  if (location.hash === '#' + id) {
+    page = id;
+    render();
+  } else location.hash = id;
+}
+
+function route() {
+  const target = location.hash.slice(1);
+  if (target && !Object.hasOwn(labels, target)) return;
+  page = target || 'overview';
+  render();
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+function selectCalendarDate(date, focus) {
+  calendarDate = date;
+  render();
+  main.querySelector(focus)?.focus({ preventScroll: true });
+}
+
+function toast(message) {
+  const item = document.createElement('div');
+  item.className = 'toast';
+  item.innerHTML = icon('info', 17) + '<span>' + escape(message) + '</span>';
+  $('#toasts').append(item);
+  setTimeout(() => item.remove(), 4800);
+}
+
+function report(error) {
+  const errorBox = $('#modal-error');
+  if (errorBox && dialog.open) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } else toast(error.message);
+}
+
+async function refresh(expected = personal(), { rerender = true } = {}) {
+  const generation = ++workspaceChange;
+  const result = await read(db, expected);
+  if (expected !== personal() || generation !== workspaceChange) return;
+  operations = result;
+  data = viewOf([...demoPrefix(), ...operations]);
+  if (rerender) render();
+}
+
+async function selectWorkspace(sample) {
+  await setMeta(db, 'sample', sample);
+  demo = sample;
+  spendingCategory = '';
+  filters = defaultFilters();
+  listPage = 0;
+  await refresh();
+  if (!demo && clientId) prepareIdentity();
+  if (!demo && connected()) scheduleSync();
+  channel?.postMessage({ store: 'mode' });
+}
+
+async function save(type, id, value, parents, message) {
+  const store = personal();
+  await append(db, store, [operation(type, id, value, parents)]);
+  await refresh(store);
+  channel?.postMessage({ store });
+  if (store === 'personal' && connected()) scheduleSync();
+  if (dialog.open) dialog.close();
+  toast(message);
+}
+
+function recordsOf(type, id) {
+  return data.heads.get(type + ':' + id) ?? [];
+}
+
+function modalShell(title, caption, contents, symbol = 'edit') {
+  const wasOpen = dialog.open;
+  if (!wasOpen) restoreFocus = document.activeElement;
+  dialog.innerHTML = '<div class="dialog-inner"><div class="dialog-heading">' + badge(symbol, 'green') + '<div><h2 id="dialog-title">' +
+    escape(title) + '</h2><p>' + escape(caption) + '</p></div><button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close dialog">' +
+    icon('close') + '</button></div>' + contents + '</div>';
+  if (!wasOpen) dialog.showModal();
+}
+
+function fieldsError() {
+  return '<p id="modal-error" class="form-error" role="alert" hidden></p>';
+}
+
+function formActions(saveLabel, extra = '') {
+  return fieldsError() + '<div class="form-actions"><div>' + extra + '</div><div>' +
+    button('Cancel', 'close') + '<button type="submit" class="button primary">' + saveLabel + '</button></div></div>';
+}
+
+function amountValue(amount) {
+  return amount === undefined ? '' : (amount / 100).toFixed(2);
+}
+
+function currencyInput(name, value, required = true) {
+  return '<div class="money-input"><span>€</span><input name="' + name + '" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="16" value="' +
+    escape(value) + '"' + (required ? ' required' : '') + '></div>';
+}
+
+function activeIncluding(type, selected) {
+  return [...data[type].values()].filter(item => !item.archived || item.id === selected).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function openTransaction(id, kind = 'expense', date = day()) {
+  if (id && recordsOf('transaction', id).length > 1) { openConflicts(); return; }
+  const entry = data.transaction.get(id);
+  if (id && !entry) throw new Error('This transaction is no longer available.');
+  if (!id && !activeIncluding('account').length) {
+    openRecord('account', '', { after: () => openTransaction('', kind, date) });
+    return;
+  }
+  // Save against the versions visible when the editor opened so a sync can surface concurrent edits.
+  modal = { kind: 'transaction', id, parents: recordsOf('transaction', id), entry };
+  drawTransaction(entry ? { ...entry, amount: amountValue(entry.amount) } : {
+    kind, title: '', amount: '', account: '', to: '', category: '', subcategory: '', date, notes: ''
+  });
+}
+
+function subOptions(category, selected, original) {
+  return optionPlaceholder(category ? 'Choose a subcategory' : 'Choose a category first', selected) +
+    activeIncluding('subcategory', original).filter(sub => sub.category === category)
+      .map(sub => option(sub.id, sub.name + (sub.archived ? ' (archived)' : ''), selected)).join('');
+}
+
+function drawTransaction(fields) {
+  const entry = modal.entry;
+  const accountOptions = (key, selected, previous) => optionPlaceholder(key, selected) +
+    activeIncluding('account', previous).map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('');
+  const categoryOptions = optionPlaceholder('Choose a category', fields.category) +
+    activeIncluding('category', entry?.category).map(cat => option(cat.id, cat.name + (cat.archived ? ' (archived)' : ''), fields.category)).join('');
+  const remainder = fields.kind === 'expense' ? '<label>Category<select name="category" required>' + categoryOptions +
+    '</select></label><label>Subcategory<select name="subcategory" required>' + subOptions(fields.category, fields.subcategory, entry?.subcategory) +
+    '</select></label><p class="help-wide" id="subcategory-help">' + (fields.category && !activeIncluding('subcategory', entry?.subcategory).some(sub => sub.category === fields.category) ?
+      'Add an active subcategory in Categories to use this category.' : '') + '</p>' :
+    fields.kind === 'transfer' ? '<label>To account<select name="to" required>' + accountOptions('Choose destination', fields.to, entry?.to) + '</select></label>' : '';
+  const accountLabel = fields.kind === 'transfer' ? 'From account' : 'Account';
+  const dateMax = entry?.date && entry.date > day() ? entry.date : day();
+  const accounts = activeIncluding('account', entry?.account);
+  const account = fields.account || (accounts.length === 1 ? accounts[0].id : '');
+  modalShell(entry ? 'Edit transaction' : 'New transaction', entry ? 'Update the details of this movement.' : 'Record an expense, income, or transfer.',
+    '<form id="transaction-form"><div class="tabs form-tabs" aria-label="Transaction type">' + kinds.map(kind =>
+      button(kindNames[kind], 'transaction-kind', { type: 'tab', attrs: 'data-kind="' + kind + '" aria-pressed="' + (kind === fields.kind) + '"' })).join('') +
+    '</div><input type="hidden" name="kind" value="' + fields.kind + '"><div class="form-grid"><label class="wide">Description<input name="title" maxlength="120" required placeholder="' +
+    (fields.kind === 'income' ? 'e.g. Monthly salary' : fields.kind === 'transfer' ? 'e.g. Move to savings' : 'e.g. Weekly groceries') + '" value="' +
+    escape(fields.title) + '"></label><label>Amount' + currencyInput('amount', fields.amount) + '</label><label>Date<input type="date" name="date" required max="' +
+    dateMax + '" value="' + escape(fields.date) + '"></label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
+    accountOptions('Choose an account', account, entry?.account) + '</select></label>' + remainder + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
+    escape(fields.notes) + '</textarea></label></div>' + formActions(entry ? 'Save changes' : 'Add transaction', entry ?
+      button('Delete', 'delete-transaction', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'list');
+}
+
+function openRecord(type, id, context = {}) {
+  if (id && recordsOf(type, id).length > 1) { openConflicts(); return; }
+  const record = data[type].get(id);
+  if (id && !record) throw new Error('This record is no longer available.');
+  const fields = record ?? { name: '', kind: 'Checking', opening: 0, color: colors[data[type].size % colors.length], category: context.parent };
+  const title = titleFor[type];
+  modal = { kind: 'record', type, id, record, parent: fields.category, parents: recordsOf(type, id), after: context.after };
+  const form = type === 'account' ? '<label>Type<select name="kind">' + accountTypes.map(value => option(value, value, fields.kind)).join('') +
+    '</select></label><label>Opening balance' + currencyInput('opening', amountValue(fields.opening)) + '</label><p class="help-wide">Enter a negative balance for money you owe.</p>' : '';
+  const colorField = type === 'subcategory' ? '' : '<label class="wide">Color<select name="color">' +
+    colors.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
+  const remove = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-record', { type: 'quiet', symbol: 'archive' }) : '';
+  const history = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
+  const caption = type === 'account' ? (context.after ? 'Create an account to record your first transaction.' : 'Set where your money is held.') :
+    type === 'subcategory' ? 'Under ' + (data.category.get(fields.category)?.name ?? 'an expense category') : 'Create a group for related expenses.';
+  modalShell((record ? 'Edit ' : 'Add ') + title.toLowerCase(), caption, '<form id="record-form"><div class="form-grid"><label class="wide">Name<input required name="name" maxlength="70" value="' +
+    escape(fields.name) + '" placeholder="' + (type === 'account' ? 'e.g. Everyday Checking' : type === 'category' ? 'e.g. Travel' : 'e.g. Hotels') + '"></label>' +
+    form + colorField + '</div>' + formActions(record ? 'Save changes' : 'Add ' + title.toLowerCase(), remove + history) + '</form>', type === 'account' ? accountIcon(fields.kind) : 'tag');
+}
+
+function confirmDialog(title, caption, submit, onConfirm, symbol = 'alert') {
+  modal = { kind: 'confirm', onConfirm };
+  modalShell(title, caption, '<form id="confirm-form">' + formActions(submit) + '</form>', symbol);
+}
+
+function conflictDetail(variant) {
+  const value = variant.value;
+  if (!value) return 'Deleted';
+  if (variant.type === 'transaction') {
+    const account = data.account.get(value.account)?.name ?? 'Unknown account';
+    const target = data.account.get(value.to)?.name;
+    const sub = data.subcategory.get(value.subcategory)?.name;
+    return [kindNames[value.kind] + ' · ' + euros(value.amount), displayDate(value.date), target ? account + ' → ' + target : account,
+      sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
+  }
+  if (variant.type === 'account') return value.kind + ' · ' + euros(value.opening) + ' opening balance · ' + (value.archived ? 'Archived' : 'Active');
+  if (variant.type === 'category') return 'Color: ' + value.color + ' · ' + (value.archived ? 'Archived' : 'Active');
+  return (data.category.get(value.category)?.name ?? 'Unknown category') + ' · ' + (value.archived ? 'Archived' : 'Active');
+}
+
+function openConflicts() {
+  const conflicts = data.conflicts;
+  if (!conflicts.length) { toast('There are no conflicting edits.'); return; }
+  modal = { kind: 'conflicts', conflicts };
+  const captions = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  modalShell('Review conflicting edits', 'Choose the version to keep. Until then, Milo displays one provisional version.',
+    '<div class="conflict-list">' + conflicts.map(({ type, variants }, group) => '<section><h3>' + titleFor[type] + '</h3>' +
+      variants.map((variant, index) => '<div class="variant"><div><strong>' + escape(variant.value?.title ?? variant.value?.name ?? 'Deleted record') +
+        '</strong><p>' + escape(conflictDetail(variant)) + '</p><small>' + captions.format(new Date(variant.at)) + (index === 0 ? ' · Currently displayed' : '') +
+        '</small></div>' + button('Keep', 'keep-version', { attrs: 'data-group="' + group + '" data-index="' + index + '"' }) + '</div>').join('') +
+      '</section>').join('') + '</div>' + fieldsError(), 'alert');
+}
+
+function openInstall() {
+  modal = { kind: 'install' };
+  const instructions = installed() ? '<p>You’re already using the installed app.</p>' : '<ul><li><strong>iPhone</strong> · In Safari, use Share, Add to Home Screen, then enable Open as Web App.</li>' +
+    '<li><strong>Mac</strong> · In Safari, use Share and Add to Dock. Chrome also offers an install option.</li>' +
+    '<li><strong>Windows</strong> · In Edge or Chrome, use the install icon in the address bar or look for the install option in the browser menu.</li></ul>';
+  modalShell('Install Milo', 'Open your ledger from your home screen, Dock, or taskbar.',
+    '<div class="install-options">' + instructions + (installPrompt ? button('Install Milo', 'prompt-install', { type: 'primary', symbol: 'download' }) : '') + '</div>', 'phone');
+}
+
+function formData(id) { return Object.fromEntries(new FormData($('#' + id))); }
+
+function download(content, name, mime) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const anchor = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function prepareIdentity() {
+  if (identityReady || !clientId) return;
+  loadIdentity().then(() => { identityReady = true; }).catch(() => {});
+}
+
+function scheduleSync(delay = 1200) {
+  clearTimeout(syncTimer);
+  if (!demo && connected() && navigator.onLine) syncTimer = setTimeout(() => runSync().catch(report), delay);
+}
+
+async function connect() {
+  if (!clientId || demo || syncBusy) return;
+  if (!navigator.onLine) throw new Error('Connect to the internet to sign in to Google Drive.');
+  if (!identityReady) {
+    await loadIdentity();
+    identityReady = true;
+    toast('Google Sign-In is ready. Click Connect Google Drive to continue.');
+    return;
+  }
+  const access = googleToken(clientId);
+  driveError = '';
+  syncBusy = true;
+  render();
+  try { token = await access; }
+  catch (error) { driveError = error.message; }
+  finally { syncBusy = false; }
+  if (connected()) await runSync(true);
+  else render();
+}
+
+async function runSync(manual = false) {
+  if (demo || !connected() || syncBusy || !navigator.onLine) return;
+  syncBusy = true;
+  driveError = '';
+  const session = token;
+  if (page === 'settings') render();
+  try {
+    const result = await syncDrive(db, session.value, clientId);
+    binding = result.binding;
+    lastSync = result.at;
+    channel?.postMessage({ store: 'personal' });
+    if (manual) toast('Google Drive is up to date.');
+  } catch (error) {
+    if (error.code === 401 || !binding) token = undefined;
+    driveError = error.message;
+    if (manual && page !== 'settings') toast(driveError);
+  } finally {
+    syncBusy = false;
+    if (!demo) await refresh('personal');
+  }
+}
+
+const actions = {
+  'new-transaction': el => openTransaction('', 'expense', el.dataset.date),
+  'new-account': () => openRecord('account', ''),
+  'new-category': () => openRecord('category', ''),
+  'new-subcategory': el => openRecord('subcategory', '', { parent: el.dataset.id }),
+  'edit-record': el => el.dataset.type === 'transaction' ? openTransaction(el.dataset.id) : openRecord(el.dataset.type, el.dataset.id),
+  'account-history': el => {
+    filters = { ...defaultFilters(), account: el.dataset.id };
+    listPage = 0;
+    if (dialog.open) dialog.close();
+    go('transactions');
+  },
+  'select-calendar-day': el => selectCalendarDate(el.dataset.date, '.calendar-day[aria-pressed="true"]'),
+  'calendar-month': el => {
+    const step = Number(el.dataset.step);
+    selectCalendarDate(step ? shiftMonth(calendarDate, step) : day(), '[data-action="calendar-month"][data-step="' + step + '"]');
+  },
+  'select-spending': el => {
+    const category = el.dataset.id;
+    spendingCategory = spendingCategory === category ? '' : category;
+    const listTop = $('.spend-list').scrollTop;
+    const chartLeft = $('.plot-scroll').scrollLeft;
+    render();
+    $('.spend-list').scrollTop = listTop;
+    $('.plot-scroll').scrollLeft = chartLeft;
+    if (el.matches('button')) main.querySelector('.spend-row[data-id="' + CSS.escape(category) + '"]').focus({ preventScroll: true });
+  },
+  'category-history': el => {
+    const { start, end } = rangeFor(period, undefined, payDay);
+    filters = { ...defaultFilters(), kind: 'expense', category: el.dataset.id, from: start, to: end };
+    listPage = 0;
+    go('transactions');
+  },
+  'transaction-kind': el => {
+    drawTransaction({ ...formData('transaction-form'), kind: el.dataset.kind });
+    dialog.querySelector('[data-kind="' + el.dataset.kind + '"]').focus();
+  },
+  'filter-type': el => {
+    filters.kind = el.dataset.kind;
+    if (filters.kind === 'income' || filters.kind === 'transfer') filters.category = '';
+    listPage = 0;
+    render();
+    main.querySelector('[data-action="filter-type"][aria-pressed="true"]').focus();
+  },
+  'clear-filters': () => {
+    filters = defaultFilters();
+    listPage = 0;
+    render();
+    $('#transaction-search').focus();
+  },
+  'page-prev': () => { listPage = Math.max(0, listPage - 1); $('#transaction-results').innerHTML = renderResults(); },
+  'page-next': () => { listPage++; $('#transaction-results').innerHTML = renderResults(); },
+  personal: () => selectWorkspace(false),
+  demo: () => selectWorkspace(true),
+  close: () => dialog.close(),
+  'delete-transaction': () => {
+    const { id, parents } = modal;
+    confirmDialog('Delete transaction?', 'This removes the movement from your balances and transaction list.', 'Delete transaction',
+      () => save('transaction', id, null, parents, 'Transaction deleted.'), 'trash');
+  },
+  'archive-record': () => {
+    const { type, id, record, parents } = modal;
+    const { id: _id, ...value } = record;
+    if (record.archived) return save(type, id, { ...value, archived: false }, parents, titleFor[type] + ' restored.');
+    confirmDialog('Archive ' + titleFor[type].toLowerCase() + '?',
+      type === 'account' ? 'Past transactions and the balance stay in your ledger. The account is hidden from new transactions.' :
+        'Past transactions keep their labels. Archived groups are hidden from new expenses.',
+      'Archive ' + titleFor[type].toLowerCase(), () => save(type, id, { ...value, archived: true }, parents, titleFor[type] + ' archived.'), 'archive');
+  },
+  csv: async () => {
+    const sample = demo && page === 'transactions';
+    const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')]) : data;
+    download(movementCsv(exportData), 'milo-' + (sample ? 'sample-' : '') + 'transactions-' + day() + '.csv', 'text/csv;charset=utf-8');
+    toast('CSV downloaded.');
+  },
+  backup: async () => {
+    const operations = await read(db, 'personal');
+    download(JSON.stringify(backup(operations), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
+    toast('Personal backup downloaded.');
+  },
+  import: () => $('#backup-picker').click(),
+  conflicts: openConflicts,
+  'keep-version': async el => {
+    const { type, record, variants } = modal.conflicts[Number(el.dataset.group)];
+    const { value } = variants[Number(el.dataset.index)];
+    await save(type, record, value, variants, 'Conflict resolved.');
+    if (data.conflicts.length) openConflicts();
+  },
+  install: openInstall,
+  'prompt-install': async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const result = await installPrompt.userChoice;
+    installPrompt = undefined;
+    if (result.outcome === 'accepted') dialog.close();
+    else openInstall();
+  },
+  'drive-settings': () => {
+    go('settings');
+    requestAnimationFrame(() => $('#drive-settings')?.scrollIntoView({ block: 'nearest' }));
+  },
+  connect,
+  sync: () => runSync(true),
+  disconnect: () => {
+    if (syncBusy) { toast('Wait for the current sync to finish.'); return; }
+    token = undefined;
+    driveError = '';
+    clearTimeout(syncTimer);
+    render();
+    toast('Google Drive disconnected on this device.');
+  }
+};
+
+document.addEventListener('click', event => {
+  const target = event.target.closest('[data-action]');
+  const action = actions[target?.dataset.action];
+  if (!db || !action || target.disabled) return;
+  event.preventDefault();
+  Promise.resolve().then(() => action(target)).catch(report);
+});
+
+document.addEventListener('input', event => {
+  if (event.target.id === 'transaction-search') {
+    filters.search = event.target.value;
+    listPage = 0;
+    $('#transaction-results').innerHTML = renderResults();
+    const clear = $('.clear-filters');
+    if (Object.values(filters).some(Boolean) !== !!clear.firstChild) clear.innerHTML = Object.values(filters).some(Boolean) ?
+      button('Clear filters', 'clear-filters', { type: 'quiet' }) : '';
+  }
+});
+
+document.addEventListener('change', event => {
+  const { id, value, name } = event.target;
+  if (id === 'overview-period' || id === 'pay-day') {
+    if (id === 'overview-period') period = value;
+    else payDay = Number(value);
+    spendingCategory = '';
+    render();
+    $('#' + id).focus();
+    setMeta(db, 'overviewPreferences', { period, payDay }).catch(report);
+  } else if (['filter-account', 'filter-category', 'filter-from', 'filter-to'].includes(id)) {
+    const key = id.slice(7);
+    filters[key] = value;
+    if (key === 'category' && value) filters.kind = 'expense';
+    listPage = 0;
+    render();
+    $('#' + id).focus();
+  } else if (name === 'category' && modal?.kind === 'transaction') {
+    dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.entry?.subcategory);
+    $('#subcategory-help').textContent = activeIncluding('subcategory', modal.entry?.subcategory).some(sub => sub.category === value) ?
+      '' : 'Add an active subcategory in Categories to use this category.';
+  }
+});
+
+async function submitTransaction() {
+  const form = formData('transaction-form');
+  const amount = centsFromInput(form.amount);
+  if (!form.title.trim()) throw new Error('Enter a description.');
+  if (amount === null || amount <= 0) throw new Error('Enter a positive amount with up to two decimal places.');
+  if (form.kind === 'transfer' && form.account === form.to) throw new Error('Choose a different destination account.');
+  const value = {
+    title: form.title.trim(), kind: form.kind, amount, date: form.date, account: form.account,
+    to: form.kind === 'transfer' ? form.to : '', category: form.kind === 'expense' ? form.category : '',
+    subcategory: form.kind === 'expense' ? form.subcategory : '', notes: form.notes.trim()
+  };
+  if (value.category && data.subcategory.get(value.subcategory)?.category !== value.category) {
+    throw new Error('Choose a subcategory that belongs to the selected category.');
+  }
+  await save('transaction', modal.id || crypto.randomUUID(), value, modal.parents, modal.id ? 'Transaction updated.' : 'Transaction added.');
+}
+
+async function submitRecord() {
+  const { type, id, record, parent, parents, after } = modal;
+  const form = formData('record-form');
+  const name = form.name.trim();
+  if (!name) throw new Error('Enter a name.');
+  const archived = record?.archived ?? false;
+  let value = { name, archived };
+  if (type === 'account') {
+    const opening = centsFromInput(form.opening, true);
+    if (opening === null) throw new Error('Enter a balance with up to two decimal places.');
+    value = { ...value, kind: form.kind, color: form.color, opening };
+  } else if (type === 'category') value = { ...value, color: form.color, icon: record?.icon ?? 'tag' };
+  else value = { ...value, category: parent };
+  await save(type, id || crypto.randomUUID(), value, parents, titleFor[type] + (id ? ' updated.' : ' added.'));
+  if (after) after();
+}
+
+async function saveClient() {
+  const proposed = formData('drive-config').client.trim();
+  if (!/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(proposed)) {
+    throw new Error('Enter a Google OAuth client ID ending in .apps.googleusercontent.com.');
+  }
+  binding = await read(db, 'meta', 'driveBinding');
+  if (binding && binding.client !== proposed) throw new Error('This ledger is already linked to a different OAuth client.');
+  await setMeta(db, 'metaClient', proposed);
+  clientId = proposed;
+  token = undefined;
+  driveError = '';
+  render();
+  prepareIdentity();
+  toast('OAuth client saved. Connect Google Drive to continue.');
+}
+
+let submitting = false;
+document.addEventListener('submit', event => {
+  const submit = {
+    'transaction-form': submitTransaction, 'record-form': submitRecord,
+    'confirm-form': () => modal.onConfirm(), 'drive-config': saveClient
+  }[event.target.id];
+  if (!submit) return;
+  event.preventDefault();
+  if (submitting) return;
+  submitting = true;
+  const control = event.submitter;
+  if (control) control.disabled = true;
+  Promise.resolve().then(submit).catch(report).finally(() => {
+    submitting = false;
+    if (control) control.disabled = false;
+  });
+});
+
+$('#backup-picker').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const doc = JSON.parse(await file.text());
+    const additions = readDocument(doc, 'ledger-backup');
+    confirmDialog('Import this backup?', 'Merge ' + additions.length + ' saved changes into your personal ledger. Existing versions are preserved.',
+      'Import backup', async () => {
+        const result = await append(db, 'personal', additions);
+        await selectWorkspace(false);
+        channel?.postMessage({ store: 'personal' });
+        if (dialog.open) dialog.close();
+        toast(result.inserted ? 'Backup merged into your personal ledger.' : 'Your personal ledger already contains these changes.');
+      }, 'upload');
+  } catch (error) {
+    toast(error instanceof SyntaxError ? 'This file is not valid JSON.' : error.message);
+  }
+});
+
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  modal = undefined;
+  if (restoreFocus?.isConnected) restoreFocus.focus();
+  else if (db) main.focus({ preventScroll: true });
+});
+
+document.addEventListener('keydown', event => {
+  if (!db || dialog.open || event.altKey || event.ctrlKey || event.metaKey ||
+    event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const calendarOffset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+  if (calendarOffset && event.target.matches?.('.calendar-day')) {
+    event.preventDefault();
+    selectCalendarDate(shift(calendarDate, calendarOffset), '.calendar-day[aria-pressed="true"]');
+  } else if (event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    openTransaction('');
+  } else if (event.key === '/' && page === 'transactions') {
+    event.preventDefault();
+    $('#transaction-search').focus();
+  }
+});
+
+window.addEventListener('hashchange', () => { if (data) route(); });
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = undefined;
+  if (data) render();
+});
+window.addEventListener('online', () => { if (data) { render(); scheduleSync(150); } });
+window.addEventListener('offline', () => { if (data) render(); });
+document.addEventListener('visibilitychange', () => {
+  if (data && document.visibilityState === 'visible') scheduleSync(150);
+});
+
+async function init() {
+  db = await openLedger();
+  const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences] = await Promise.all(
+    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences'].map(key => read(db, 'meta', key))
+  );
+  anchor = savedAnchor ?? await setMeta(db, 'anchor', day());
+  demo = sample !== false;
+  clientId = savedClientId ?? '';
+  binding = savedBinding;
+  lastSync = savedSync;
+  if (preferences && Object.hasOwn(overviewPeriods, preferences.period)) period = preferences.period;
+  if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
+  await refresh(personal(), { rerender: false });
+  if (!demo && clientId) prepareIdentity();
+  if (!Object.hasOwn(labels, location.hash.slice(1))) render();
+  else route();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+channel?.addEventListener('message', async event => {
+  if (!data) return;
+  if (event.data.store === personal()) await refresh().catch(report);
+});
+
+setInterval(() => {
+  if (!data || document.visibilityState !== 'visible') return;
+  if (connected()) runSync().catch(report);
+  else if (token) { token = undefined; render(); }
+}, 45000);
+
+init().catch(error => {
+  db = undefined;
+  main.removeAttribute('aria-busy');
+  main.innerHTML = '<div class="panel fatal"><h1>Milo could not open</h1><p>' + escape(error.message) +
+    '</p><button class="button primary" type="button" id="retry">Try again</button></div>';
+  $('#retry').addEventListener('click', () => location.reload());
+});

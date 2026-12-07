@@ -1,0 +1,310 @@
+export const version = 1;
+export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Other'];
+export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
+export const kinds = ['expense', 'income', 'transfer'];
+export const recordTypes = ['account', 'category', 'subcategory', 'transaction'];
+export const maximumCents = 99_999_999_999;
+export const defaultPayDay = 27;
+export const overviewPeriods = { '30': 'Last 30 days', '90': 'Last 90 days', month: 'This month', cycle: 'Pay cycle' };
+const epoch = '2000-01-01T00:00:00.000Z';
+
+export function day(date = new Date()) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+export function asDate(value) {
+  return new Date(value + 'T12:00:00');
+}
+
+export function shift(value, days) {
+  const date = asDate(value);
+  date.setDate(date.getDate() + days);
+  return day(date);
+}
+
+const money = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
+export function euros(cents) {
+  return money.format(cents / 100);
+}
+
+export function centsFromInput(input, negative = false) {
+  // Convert the input directly to integer cents so balance calculations avoid floating-point rounding.
+  const clean = input.trim().replace(',', '.');
+  const match = /^(-?)(\d*)(?:\.(\d{1,2}))?$/.exec(clean);
+  if (!match || (!match[2] && !match[3]) || (match[1] && !negative)) return null;
+  const amount = (Number(match[2]) * 100 + Number((match[3] || '').padEnd(2, '0'))) * (match[1] ? -1 : 1);
+  return Number.isSafeInteger(amount) && Math.abs(amount) <= maximumCents ? amount : null;
+}
+
+function seed(type, id, value) {
+  return { id: 'seed-' + id, type, record: id, parents: [], at: epoch, value };
+}
+
+const defaultCategories = [
+  ['home', 'Home', 'purple', 'home', [['rent', 'Rent'], ['utilities', 'Utilities']]],
+  ['food', 'Food & drink', 'gold', 'coffee', [['groceries', 'Groceries'], ['dining', 'Dining out'], ['coffee', 'Coffee']]],
+  ['transport', 'Transport', 'blue', 'train', [['transit', 'Public transport'], ['fuel', 'Fuel']]],
+  ['lifestyle', 'Lifestyle', 'rose', 'sparkle', [['subscriptions', 'Subscriptions'], ['entertainment', 'Entertainment']]],
+  ['shopping', 'Shopping', 'green', 'bag', [['clothes', 'Clothing'], ['electronics', 'Electronics']]],
+  ['health', 'Health', 'slate', 'heart', [['pharmacy', 'Pharmacy'], ['fitness', 'Fitness']]],
+  ['other', 'Other', 'slate', 'tag', [['misc', 'Miscellaneous']]]
+];
+export const seedOps = defaultCategories.flatMap(([id, name, color, icon, subs]) => [
+  seed('category', id, { name, color, icon, archived: false }),
+  ...subs.map(([key, title]) => seed('subcategory', key, { name: title, category: id, archived: false }))
+]);
+
+export function demoOps(anchor) {
+  const accounts = [
+    ['everyday', 'Everyday Checking', 'Checking', 'green', 397600],
+    ['reserve', 'Rainy Day Savings', 'Savings', 'blue', 650000],
+    ['wallet', 'Cash Wallet', 'Cash', 'gold', 28195]
+  ].map(([id, name, kind, color, opening]) => seed('account', id, { name, kind, color, opening, archived: false }));
+  const items = [
+    [0, 'Coffee at Morrow', 'expense', 480, 'wallet', 'food', 'coffee'],
+    [1, 'Weekly groceries', 'expense', 6840, 'everyday', 'food', 'groceries'],
+    [2, 'Monthly salary', 'income', 325000, 'everyday'],
+    [3, 'Move to savings', 'transfer', 40000, 'everyday', '', '', 'reserve'],
+    [5, 'Metro pass', 'expense', 3200, 'everyday', 'transport', 'transit'],
+    [6, 'Bookshop', 'expense', 2350, 'wallet', 'lifestyle', 'entertainment'],
+    [8, 'Dinner with friends', 'expense', 5240, 'everyday', 'food', 'dining'],
+    [9, 'Weekend groceries', 'expense', 9138, 'everyday', 'food', 'groceries'],
+    [11, 'Freelance project', 'income', 42000, 'everyday'],
+    [13, 'Monthly rent', 'expense', 85000, 'everyday', 'home', 'rent'],
+    [15, 'Internet & electricity', 'expense', 9460, 'everyday', 'home', 'utilities'],
+    [17, 'Music subscription', 'expense', 1099, 'everyday', 'lifestyle', 'subscriptions'],
+    [20, 'Train tickets', 'expense', 5990, 'everyday', 'transport', 'transit'],
+    [22, 'Pharmacy', 'expense', 1722, 'wallet', 'health', 'pharmacy'],
+    [26, 'Running shoes', 'expense', 7900, 'everyday', 'shopping', 'clothes'],
+    [31, 'Previous salary', 'income', 310000, 'everyday'],
+    [43, 'Previous rent', 'expense', 85000, 'everyday', 'home', 'rent'],
+    [53, 'Weekend train', 'expense', 7580, 'everyday', 'transport', 'transit'],
+    [62, 'October salary', 'income', 305000, 'everyday'],
+    [76, 'Utilities', 'expense', 8320, 'everyday', 'home', 'utilities']
+  ];
+  return [...accounts, ...items.map(([ago, title, kind, amount, account, category = '', subcategory = '', to = ''], i) =>
+    seed('transaction', 'sample-' + i, { title, kind, amount, account, category, subcategory, to, date: shift(anchor, -ago), notes: '' }))];
+}
+
+export function operation(type, record, value, parents = []) {
+  return { id: crypto.randomUUID(), type, record, parents: parents.map(parent => parent.id), at: new Date().toISOString(), value };
+}
+
+export function viewOf(operations) {
+  // A record can have several active revisions when devices edit it independently.
+  const byId = new Map(operations.map(value => [value.id, value]));
+  const superseded = new Set();
+  for (const op of byId.values()) {
+    for (const parentId of op.parents) {
+      const parent = byId.get(parentId);
+      if (parent?.type === op.type && parent.record === op.record) superseded.add(parentId);
+    }
+  }
+  const heads = new Map();
+  for (const op of byId.values()) {
+    if (superseded.has(op.id)) continue;
+    const key = op.type + ':' + op.record;
+    if (!heads.has(key)) heads.set(key, []);
+    heads.get(key).push(op);
+  }
+  const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), conflicts: [], heads };
+  for (const variants of heads.values()) {
+    // Display the same provisional version on each device while keeping every version for review.
+    variants.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+    const { type, record, value } = variants[0];
+    if (value) result[type].set(record, { ...value, id: record });
+    if (variants.length > 1) result.conflicts.push({ type, record, variants });
+  }
+  return result;
+}
+
+export function balances(data) {
+  const totals = new Map([...data.account].map(([id, account]) => [id, account.opening]));
+  for (const entry of data.transaction.values()) {
+    if (totals.has(entry.account)) totals.set(entry.account, totals.get(entry.account) + (entry.kind === 'income' ? entry.amount : -entry.amount));
+    if (entry.kind === 'transfer' && totals.has(entry.to)) totals.set(entry.to, totals.get(entry.to) + entry.amount);
+  }
+  return totals;
+}
+
+function dateInMonth(monthStart, dayOfMonth) {
+  const last = asDate(monthStart);
+  last.setMonth(last.getMonth() + 1, 0);
+  return shift(monthStart, Math.min(dayOfMonth, last.getDate()) - 1);
+}
+
+export function shiftMonth(value, months) {
+  const first = asDate(value.slice(0, 8) + '01');
+  first.setMonth(first.getMonth() + months);
+  return dateInMonth(day(first), asDate(value).getDate());
+}
+
+function daysSinceMonday(value) {
+  return (asDate(value).getDay() + 6) % 7;
+}
+
+export function monthGrid(value) {
+  const start = value.slice(0, 8) + '01';
+  const end = dateInMonth(start, 31);
+  const lastCell = shift(end, 6 - daysSinceMonday(end));
+  const days = [];
+  for (let date = shift(start, -daysSinceMonday(start)); date <= lastCell; date = shift(date, 1)) days.push(date);
+  return { start, end, days };
+}
+
+export function rangeFor(preset, end = day(), payDay = defaultPayDay) {
+  const monthStart = end.slice(0, 8) + '01';
+  if (preset === 'cycle') {
+    const thisPayDate = dateInMonth(monthStart, payDay);
+    // Keep the chosen day across months and start on the last day when the month is shorter.
+    const previousMonth = shift(monthStart, -1).slice(0, 8) + '01';
+    const start = thisPayDate <= end ? thisPayDate : dateInMonth(previousMonth, payDay);
+    return { start, end };
+  }
+  const start = ({
+    '30': () => shift(end, -29),
+    '90': () => shift(end, -89),
+    month: () => monthStart
+  })[preset]();
+  return { start, end };
+}
+
+export function inRange(entries, { start, end }) {
+  return entries.filter(item => item.date >= start && item.date <= end);
+}
+
+export function flow(entries) {
+  return entries.reduce((result, item) => {
+    if (item.kind !== 'transfer') result[item.kind] += item.amount;
+    return result;
+  }, { expense: 0, income: 0 });
+}
+
+export function chartBuckets(entries, range) {
+  const buckets = [];
+  for (let start = shift(range.start, -daysSinceMonday(range.start)); start <= range.end; start = shift(start, 7)) {
+    const end = shift(start, 6);
+    const includedFrom = start < range.start ? range.start : start;
+    const includedTo = end > range.end ? range.end : end;
+    buckets.push({
+      start, end, includedFrom, includedTo,
+      ...flow(inRange(entries, { start: includedFrom, end: includedTo }))
+    });
+  }
+  return buckets;
+}
+
+export function orderedTransactions(data) {
+  return [...data.transaction.values()].sort((a, b) => b.date.localeCompare(a.date) ||
+    data.heads.get('transaction:' + b.id)[0].at.localeCompare(data.heads.get('transaction:' + a.id)[0].at) || a.title.localeCompare(b.title));
+}
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (typeof value !== 'number' && /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+
+export function movementCsv(data) {
+  const rows = [['Date', 'Description', 'Type', 'Amount', 'Currency', 'From account', 'To account', 'Category', 'Subcategory', 'Notes', 'ID']];
+  for (const item of orderedTransactions(data)) {
+    const account = data.account.get(item.account)?.name ?? '';
+    rows.push([item.date, item.title, item.kind, item.kind === 'expense' ? -item.amount / 100 : item.amount / 100, 'EUR',
+      item.kind === 'income' ? '' : account, item.kind === 'income' ? account : data.account.get(item.to)?.name ?? '',
+      data.category.get(item.category)?.name, data.subcategory.get(item.subcategory)?.name, item.notes, item.id]);
+  }
+  return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+const identifier = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,119}$/i.test(value);
+const bounded = (value, max) => typeof value === 'string' && value.length <= max;
+const required = (value, max) => bounded(value, max) && value.trim().length > 0;
+const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString().slice(0, 10) === value;
+const validAmount = value => Number.isSafeInteger(value) && Math.abs(value) <= maximumCents;
+const validRef = value => value === '' || identifier(value);
+const invalidFormat = () => new Error('This file contains an invalid Milo record or uses an unsupported format.');
+
+function cleanOperation(op) {
+  if (!op || !identifier(op.id) || op.id.startsWith('seed-') || !recordTypes.includes(op.type) || !identifier(op.record) ||
+    !Array.isArray(op.parents) || !op.parents.every(identifier) || new Set(op.parents).size !== op.parents.length || op.parents.includes(op.id) ||
+    typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)) || new Date(op.at).toISOString() !== op.at) throw invalidFormat();
+  const v = op.value;
+  let value;
+  if (op.type === 'transaction' && v === null) value = null;
+  else if (!v || typeof v !== 'object') throw invalidFormat();
+  else if (op.type === 'transaction') {
+    if (!kinds.includes(v.kind) || !validAmount(v.amount) || v.amount <= 0 || !identifier(v.account) || !validRef(v.to) ||
+      !validRef(v.category) || !validRef(v.subcategory) || !validDate(v.date) || !required(v.title, 120) || !bounded(v.notes, 2000) ||
+      (v.kind === 'expense' ? !v.category || !v.subcategory : v.category || v.subcategory) ||
+      (v.kind === 'transfer' ? !v.to || v.to === v.account : v.to)) throw invalidFormat();
+    const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
+    value = { title, kind, amount, account, to, category, subcategory, date, notes };
+  } else {
+    if (!required(v.name, 70) || typeof v.archived !== 'boolean') throw invalidFormat();
+    const { name, archived } = v;
+    if (op.type === 'account' && accountTypes.includes(v.kind) && colors.includes(v.color) && validAmount(v.opening)) {
+      value = { name, kind: v.kind, color: v.color, opening: v.opening, archived };
+    } else if (op.type === 'category' && colors.includes(v.color) && ['home', 'coffee', 'train', 'sparkle', 'bag', 'heart', 'tag'].includes(v.icon)) {
+      value = { name, color: v.color, icon: v.icon, archived };
+    } else if (op.type === 'subcategory' && identifier(v.category)) {
+      value = { name, category: v.category, archived };
+    } else throw invalidFormat();
+  }
+  return { id: op.id, type: op.type, record: op.record, parents: [...op.parents].sort(), at: op.at, value };
+}
+
+export function readDocument(doc, format) {
+  if (!doc || doc.format !== format || doc.version !== version || !Array.isArray(doc.operations)) throw invalidFormat();
+  return doc.operations.map(cleanOperation);
+}
+
+export function reconcile(current, additions) {
+  // Imports and sync retries can replay revisions. Each ID must always identify the same contents.
+  const all = new Map(current.map(op => [op.id, op]));
+  const inserted = [];
+  for (const raw of additions) {
+    const op = cleanOperation(raw);
+    const existing = all.get(op.id);
+    if (existing && JSON.stringify(cleanOperation(existing)) !== JSON.stringify(op)) {
+      throw new Error('A record ID is already in use with different contents. No changes were imported.');
+    }
+    if (!existing) { all.set(op.id, op); inserted.push(op); }
+  }
+  if (!inserted.length) return inserted;
+  const graph = new Map([...seedOps, ...all.values()].map(op => [op.id, op]));
+  const counts = new Map();
+  const children = new Map();
+  for (const op of all.values()) {
+    // A Drive batch can arrive before its parents. Validate known links as they become available.
+    const resolved = op.parents.filter(id => graph.has(id));
+    counts.set(op.id, resolved.filter(id => all.has(id)).length);
+    for (const id of resolved) {
+      const parent = graph.get(id);
+      if (parent.record !== op.record || parent.type !== op.type) throw invalidFormat();
+      if (!children.has(id)) children.set(id, []);
+      children.get(id).push(op.id);
+    }
+  }
+  const ready = [...counts].filter(([, count]) => count === 0).map(([id]) => id);
+  for (let i = 0; i < ready.length; i++) {
+    for (const id of children.get(ready[i]) ?? []) {
+      counts.set(id, counts.get(id) - 1);
+      if (counts.get(id) === 0) ready.push(id);
+    }
+  }
+  if (ready.length !== all.size) throw invalidFormat();
+  return inserted;
+}
+
+export function backup(operations) {
+  const data = viewOf([...seedOps, ...operations]);
+  const totals = balances(data);
+  return {
+    format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',
+    accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: totals.get(a.id) })),
+    categories: [...data.category.values()], subcategories: [...data.subcategory.values()],
+    transactions: orderedTransactions(data), operations
+  };
+}
