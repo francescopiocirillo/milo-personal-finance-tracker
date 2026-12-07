@@ -74,7 +74,7 @@ export function badge(symbol, color, size = '') {
 }
 
 export function accountIcon(kind) {
-  return ({ Checking: 'bank', Savings: 'safe', Cash: 'cash', Credit: 'card' })[kind] ?? 'wallet';
+  return ({ Checking: 'bank', Savings: 'safe', Cash: 'cash', Credit: 'card', Prepaid: 'card', Welfare: 'heart' })[kind] ?? 'wallet';
 }
 
 export function chrome(page, demo, driveLine, online) {

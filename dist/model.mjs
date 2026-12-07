@@ -1,5 +1,5 @@
 export const version = 1;
-export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Other'];
+export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid', 'Welfare', 'Other'];
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
 export const kinds = ['expense', 'income', 'transfer'];
 export const recordTypes = ['account', 'category', 'subcategory', 'transaction'];
