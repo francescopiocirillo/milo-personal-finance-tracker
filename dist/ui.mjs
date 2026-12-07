@@ -342,7 +342,7 @@ function settingRow(symbol, title, copy, action) {
   return '<div class="setting-row">' + badge(symbol, 'green') + '<div><strong>' + title + '</strong><p>' + copy + '</p></div>' + action + '</div>';
 }
 
-function applePaySettings(accounts) {
+function applePaySettings(accounts, autoCategorizeApplePay) {
   const guide = 'https://github.com/francescopiocirillo/milo-personal-finance-tracker/blob/main/docs/apple-pay.md';
   const accountRows = accounts.length ? accounts.map(account =>
     '<div class="setting-row apple-pay-account">' + badge(accountIcon(account.kind), account.color) +
@@ -352,12 +352,16 @@ function applePaySettings(accounts) {
     '<p class="help">Add an account in your personal workspace to see its ID here.</p>';
   return '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Apple Pay</h2>' +
     '<p>Capture contactless iPhone payments with Shortcuts and Google Drive.</p></div></div>' +
+    settingRow('tag', '<label for="apple-pay-auto-categories">Automatically categorize purchases</label>',
+      '<span id="apple-pay-category-help">Reuse earlier categories for repeat merchants. This setting is saved on this device.</span>',
+      '<input id="apple-pay-auto-categories" class="setting-switch" type="checkbox" role="switch" aria-describedby="apple-pay-category-help"' +
+      (autoCategorizeApplePay ? ' checked' : '') + '>') +
     '<div class="drive-settings-body"><p class="help"><a href="' + guide +
     '" target="_blank" rel="noopener noreferrer">Set up Apple Pay capture</a></p>' +
     '<details class="setup"><summary>Account IDs for Shortcuts</summary>' + accountRows + '</details></div></section>';
 }
 
-export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [] }) {
+export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [], autoCategorizeApplePay = false }) {
   const disconnect = button('Disconnect', 'disconnect');
   const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) + disconnect : clientId ?
     button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) : '';
@@ -377,7 +381,7 @@ export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syn
       '<label>OAuth client ID<input name="client" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="…apps.googleusercontent.com" value="' +
       escape(clientId) + '"' + (binding ? ' readonly' : ' required') + '></label>' + (binding ? '' : '<button type="submit" class="button secondary">Save client ID</button>') +
       '</form><p class="help">Sync runs while Milo is open and connected. Reconnect after the Google session expires. Keep a JSON backup for independent access to your data.</p></details></div>') + '</section>' +
-    applePaySettings(accounts) +
+    applePaySettings(accounts, autoCategorizeApplePay) +
     '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Data and backups</h2><p>Keep a copy of your ledger in open formats.</p></div></div>' +
     settingRow('download', 'Export transactions', 'Download a CSV for Excel, Numbers, or a text editor.', button('Export CSV', 'csv')) +
     settingRow('archive', 'Download full backup', 'Save the personal ledger, its opening balances, and its change history as JSON.', button('Download JSON', 'backup')) +
@@ -386,5 +390,6 @@ export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syn
     '<section class="panel settings-panel"><div class="panel-heading"><div><h2>App and workspace</h2><p>Use Milo on your desktop and phone.</p></div></div>' +
     settingRow('phone', 'Install Milo', installed ? 'Milo is open as an installed app.' : 'Add Milo as an app for fast, offline access.', button('Install options', 'install')) +
     settingRow('lab', 'Sample workspace', demo ? 'You are viewing example data.' : 'Explore examples in a separate workspace.',
-      button(demo ? 'Use my data' : 'View sample data', demo ? 'personal' : 'demo')) + '</section></div>';
+      button(demo ? 'Use my data' : 'View sample data', demo ? 'personal' : 'demo')) +
+    settingRow('info', 'About Milo', 'Why I built Milo and where its name comes from.', button('About', 'about')) + '</section></div>';
 }

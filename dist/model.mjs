@@ -95,7 +95,7 @@ export function operation(type, record, value, parents = []) {
   return { id: crypto.randomUUID(), type, record, parents: parents.map(parent => parent.id), at: new Date().toISOString(), value };
 }
 
-export function viewOf(operations) {
+export function viewOf(operations, { autoCategorizeApplePay = false } = {}) {
   // A record can have several active revisions when devices edit it independently.
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
@@ -120,7 +120,7 @@ export function viewOf(operations) {
     if (value) result[type].set(record, { ...value, id: record });
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
-  applyApplePayCategories(result, byId);
+  if (autoCategorizeApplePay) applyApplePayCategories(result, byId);
   return result;
 }
 
@@ -333,8 +333,8 @@ export function reconcile(current, additions) {
   return inserted;
 }
 
-export function backup(operations) {
-  const data = viewOf([...seedOps, ...operations]);
+export function backup(operations, preferences) {
+  const data = viewOf([...seedOps, ...operations], preferences);
   const totals = balances(data);
   return {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',

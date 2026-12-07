@@ -16,6 +16,7 @@ let page = 'overview';
 let period = '30';
 let payDay = defaultPayDay;
 let spendingCategory = '';
+let autoCategorizeApplePay = false;
 let calendarDate = day();
 let filters = defaultFilters();
 let listPage = 0;
@@ -61,7 +62,7 @@ function render() {
     accounts: () => accountsPage(data), categories: () => categoriesPage(data),
     settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
       driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
-      accounts: demo ? [] : activeIncluding('account') })
+      accounts: demo ? [] : activeIncluding('account'), autoCategorizeApplePay })
   };
   main.innerHTML = view.demo + conflicts + shown[page]();
   main.removeAttribute('aria-busy');
@@ -130,7 +131,7 @@ async function refresh(expected = personal(), { rerender = true } = {}) {
   const result = await read(db, expected);
   if (expected !== personal() || generation !== workspaceChange) return;
   operations = result;
-  data = viewOf([...demoPrefix(), ...operations]);
+  data = viewOf([...demoPrefix(), ...operations], { autoCategorizeApplePay });
   if (rerender) render();
 }
 
@@ -164,7 +165,7 @@ function modalShell(title, caption, contents, symbol = 'edit') {
   const wasOpen = dialog.open;
   if (!wasOpen) restoreFocus = document.activeElement;
   dialog.innerHTML = '<div class="dialog-inner"><div class="dialog-heading">' + badge(symbol, 'green') + '<div><h2 id="dialog-title">' +
-    escape(title) + '</h2><p>' + escape(caption) + '</p></div><button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close dialog">' +
+    escape(title) + '</h2>' + (caption ? '<p>' + escape(caption) + '</p>' : '') + '</div><button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close dialog">' +
     icon('close') + '</button></div>' + contents + '</div>';
   if (!wasOpen) dialog.showModal();
 }
@@ -302,6 +303,35 @@ function openInstall() {
     '<div class="install-options">' + instructions + (installPrompt ? button('Install Milo', 'prompt-install', { type: 'primary', symbol: 'download' }) : '') + '</div>', 'phone');
 }
 
+function openAbout() {
+  modal = { kind: 'about' };
+  modalShell('About Milo', '', '<div class="about-copy">' +
+    '<p>I built Milo when I started working and wanted to see where my money went, what I had across my accounts, and how much I spent between paydays.</p>' +
+    '<p>My grandmother used to repeat an old saying from Irpinia.</p>' +
+    '<blockquote><p lang="nap"><em>Astìpate ’o milo pe’ quanno te vène sete.</em></p><p>“Save the apple for when you get thirsty.”</p></blockquote>' +
+    '<p>That’s where Milo gets its name. I also wanted my records to stay readable over time, so Milo can export movements as CSV and back up the full ledger as JSON.</p></div>', 'info');
+}
+
+async function saveApplePayPreference(control) {
+  const enabled = control.checked;
+  control.disabled = true;
+  try {
+    await setMeta(db, 'autoCategorizeApplePay', enabled);
+    autoCategorizeApplePay = enabled;
+    channel?.postMessage({ setting: 'autoCategorizeApplePay' });
+    await refresh();
+  } catch (error) {
+    report(error);
+  } finally {
+    const toggle = $('#apple-pay-auto-categories');
+    if (toggle) {
+      toggle.checked = autoCategorizeApplePay;
+      toggle.disabled = false;
+      toggle.focus({ preventScroll: true });
+    }
+  }
+}
+
 function formData(id) { return Object.fromEntries(new FormData($('#' + id))); }
 
 function download(content, name, mime) {
@@ -436,13 +466,13 @@ const actions = {
   },
   csv: async () => {
     const sample = demo && page === 'transactions';
-    const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')]) : data;
+    const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')], { autoCategorizeApplePay }) : data;
     download(movementCsv(exportData), 'milo-' + (sample ? 'sample-' : '') + 'transactions-' + day() + '.csv', 'text/csv;charset=utf-8');
     toast('CSV downloaded.');
   },
   backup: async () => {
     const operations = await read(db, 'personal');
-    download(JSON.stringify(backup(operations), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
+    download(JSON.stringify(backup(operations, { autoCategorizeApplePay }), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
     toast('Personal backup downloaded.');
   },
   import: () => $('#backup-picker').click(),
@@ -454,6 +484,7 @@ const actions = {
     if (data.conflicts.length) openConflicts();
   },
   install: openInstall,
+  about: openAbout,
   'prompt-install': async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -510,6 +541,8 @@ document.addEventListener('change', event => {
     render();
     $('#' + id).focus();
     setMeta(db, 'overviewPreferences', { period, payDay }).catch(report);
+  } else if (id === 'apple-pay-auto-categories') {
+    saveApplePayPreference(event.target);
   } else if (['filter-account', 'filter-category', 'filter-from', 'filter-to'].includes(id)) {
     const key = id.slice(7);
     filters[key] = value;
@@ -652,14 +685,15 @@ document.addEventListener('visibilitychange', () => {
 
 async function init() {
   db = await openLedger();
-  const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences] = await Promise.all(
-    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences'].map(key => read(db, 'meta', key))
+  const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences, savedAutoCategories] = await Promise.all(
+    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', 'autoCategorizeApplePay'].map(key => read(db, 'meta', key))
   );
   anchor = savedAnchor ?? await setMeta(db, 'anchor', day());
   demo = sample !== false;
   clientId = savedClientId ?? '';
   binding = savedBinding;
   lastSync = savedSync;
+  autoCategorizeApplePay = savedAutoCategories === true;
   if (preferences && Object.hasOwn(overviewPeriods, preferences.period)) period = preferences.period;
   if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
   await refresh(personal(), { rerender: false });
@@ -671,7 +705,14 @@ async function init() {
 
 channel?.addEventListener('message', async event => {
   if (!data) return;
-  if (event.data.store === personal()) await refresh().catch(report);
+  try {
+    if (event.data?.setting === 'autoCategorizeApplePay') {
+      autoCategorizeApplePay = (await read(db, 'meta', 'autoCategorizeApplePay')) === true;
+      await refresh();
+    } else if (event.data?.store === personal()) await refresh();
+  } catch (error) {
+    report(error);
+  }
 });
 
 setInterval(() => {

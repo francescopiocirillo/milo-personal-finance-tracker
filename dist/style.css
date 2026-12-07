@@ -295,6 +295,7 @@ select {
 .setting-row:last-child { border-bottom: 0; }
 .setting-row > div { flex: 1; min-width: 0; }
 .setting-row strong { font-size: .88rem; font-weight: 650; }
+.setting-switch { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin: 0; cursor: pointer; accent-color: var(--green); }
 .setting-row p, .drive-summary { color: var(--muted); font-size: .8rem; margin-top: .25rem; line-height: 1.45; }
 .status-chip { background: #eff0e9; color: #59665d; font-size: .72rem; font-weight: 640; padding: .3rem .5rem; border-radius: 5px; text-align: center; }
 .status-chip.live { color: #32533f; background: #e5eedc; }
@@ -322,6 +323,10 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .dialog-heading > div { flex: 1; min-width: 0; }
 .dialog-heading h2 { font: 400 1.68rem/1.03 var(--serif); letter-spacing: -.045em; }
 .dialog-heading p { font-size: .82rem; line-height: 1.35; color: var(--muted); margin-top: .35rem; }
+.about-copy { display: grid; gap: .75rem; font-size: .9rem; line-height: 1.55; }
+.about-copy blockquote { margin: 0; padding: .65rem .8rem; border-inline-start: 2px solid #aebfa3; border-radius: 0 7px 7px 0; background: #f0f3eb; }
+.about-copy blockquote [lang] { font-family: var(--serif); font-size: 1.05rem; }
+.about-copy blockquote p + p { color: var(--muted); margin-top: .2rem; }
 .form-tabs { display: flex; width: 100%; margin-bottom: .75rem; }
 .form-tabs .tab { flex: 1; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
