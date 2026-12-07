@@ -167,6 +167,10 @@ select {
 .rose { background: #f3e7e5; color: #855852; }
 .purple { background: #eee9f4; color: #685684; }
 .slate { background: #ecefea; color: #52615b; }
+.teal { background: #e1f1ed; color: #266159; }
+.indigo { background: #e7ebfa; color: #424e91; }
+.orange { background: #fae8db; color: #9a4e22; }
+.berry { background: #f5e4ef; color: #85416d; }
 
 .panel { background: var(--paper); border: 1px solid #e5e6de; border-radius: 11px; min-width: 0; }
 .overview-grid { display: grid; grid-template-columns: 1.82fr 1fr; gap: 1rem; margin-bottom: 1rem; }

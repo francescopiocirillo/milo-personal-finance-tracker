@@ -1,6 +1,7 @@
 export const version = 1;
 export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid', 'Welfare', 'Other'];
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
+export const accountColors = [...colors, 'teal', 'indigo', 'orange', 'berry'];
 export const kinds = ['expense', 'income', 'transfer'];
 export const recordTypes = ['account', 'category', 'subcategory', 'transaction'];
 export const maximumCents = 99_999_999_999;
@@ -244,7 +245,7 @@ function cleanOperation(op) {
   } else {
     if (!required(v.name, 70) || typeof v.archived !== 'boolean') throw invalidFormat();
     const { name, archived } = v;
-    if (op.type === 'account' && accountTypes.includes(v.kind) && colors.includes(v.color) && validAmount(v.opening)) {
+    if (op.type === 'account' && accountTypes.includes(v.kind) && accountColors.includes(v.color) && validAmount(v.opening)) {
       value = { name, kind: v.kind, color: v.color, opening: v.opening, archived };
     } else if (op.type === 'category' && colors.includes(v.color) && ['home', 'coffee', 'train', 'sparkle', 'bag', 'heart', 'tag'].includes(v.icon)) {
       value = { name, color: v.color, icon: v.icon, archived };

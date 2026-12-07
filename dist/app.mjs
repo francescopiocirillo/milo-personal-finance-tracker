@@ -1,4 +1,4 @@
-import { accountTypes, backup, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
+import { accountColors, accountTypes, backup, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
 import { append, openLedger, read, setMeta } from './store.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
 import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
@@ -242,13 +242,14 @@ function openRecord(type, id, context = {}) {
   if (id && recordsOf(type, id).length > 1) { openConflicts(); return; }
   const record = data[type].get(id);
   if (id && !record) throw new Error('This record is no longer available.');
-  const fields = record ?? { name: '', kind: 'Checking', opening: 0, color: colors[data[type].size % colors.length], category: context.parent };
+  const palette = type === 'account' ? accountColors : colors;
+  const fields = record ?? { name: '', kind: 'Checking', opening: 0, color: palette[data[type].size % palette.length], category: context.parent };
   const title = titleFor[type];
   modal = { kind: 'record', type, id, record, parent: fields.category, parents: recordsOf(type, id), after: context.after };
   const form = type === 'account' ? '<label>Type<select name="kind">' + accountTypes.map(value => option(value, value, fields.kind)).join('') +
     '</select></label><label>Opening balance' + currencyInput('opening', amountValue(fields.opening)) + '</label><p class="help-wide">Enter a negative balance for money you owe.</p>' : '';
   const colorField = type === 'subcategory' ? '' : '<label class="wide">Color<select name="color">' +
-    colors.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
+    palette.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
   const remove = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-record', { type: 'quiet', symbol: 'archive' }) : '';
   const history = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
   const caption = type === 'account' ? (context.after ? 'Create an account to record your first transaction.' : 'Set where your money is held.') :
