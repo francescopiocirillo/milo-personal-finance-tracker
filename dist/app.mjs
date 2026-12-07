@@ -7,6 +7,7 @@ import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage,
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
 const main = $('#main');
+const quickAdd = $('#quick-add');
 const defaultFilters = () => ({ search: '', kind: '', account: '', category: '', from: '', to: '' });
 let db;
 let operations;
@@ -898,6 +899,8 @@ async function init() {
     render();
     refreshPrices();
   } else route();
+  quickAdd.innerHTML = icon('plus', 26);
+  quickAdd.hidden = false;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 

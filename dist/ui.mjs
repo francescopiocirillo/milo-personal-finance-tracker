@@ -49,6 +49,7 @@ export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="non
 export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'], ['calendar', 'Calendar', 'calendar'],
   ['accounts', 'Accounts', 'wallet'], ['investments', 'Investments', 'coins'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
 export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
+const workspacePages = pages.filter(([id]) => id !== 'settings');
 export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding' };
 export const kindNames = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const ordinal = new Intl.PluralRules('en', { type: 'ordinal' });
@@ -81,18 +82,19 @@ export function accountIcon(kind) {
 
 export function chrome(page, demo, driveLine, online) {
   const compactLabels = { transactions: 'Activity', investments: 'Invest' };
-  const links = (items, mobile = false) => items.map(([id, label, name]) =>
+  const links = (mobile = false) => workspacePages.map(([id, label, name]) =>
     '<a href="#' + id + '" class="nav-link" ' + (id === page ? 'aria-current="page"' : '') + '>' +
     icon(name) + '<span>' + (mobile ? compactLabels[id] ?? label : label) + '</span></a>').join('');
   const brand = '<a class="brand" href="#overview"><span class="brand-mark">' + emblem + '</span><span class="brand-name">Milo<small>Personal finance</small></span></a>';
   return {
-    sidebar: brand + '<nav class="side-nav" aria-label="Pages"><p class="side-label">Workspace</p>' + links(pages.slice(0, -1)) +
-      '<div class="side-divider"></div>' + links(pages.slice(-1)) + '</nav><div class="side-footer"><a class="drive-card" href="#settings" data-action="drive-settings">' +
+    sidebar: brand + '<nav class="side-nav" aria-label="Pages"><p class="side-label">Workspace</p>' + links() +
+      '</nav><div class="side-footer"><a class="drive-card" href="#settings" data-action="drive-settings">' +
       '<span class="drive-icon">' + icon('cloud', 19) + '</span><span><strong>Google Drive</strong><small>' + escape(driveLine) + '</small></span>' + icon('chevron', 14) +
       '</a><div class="local-status"><i></i>' + (online ? 'Stored on this device' : 'Offline · changes saved locally') + '</div></div>',
     top: '<div class="mobile-brand">' + brand + '</div><div class="breadcrumb">' + icon('grid', 15) + '<span>Workspace</span>' + icon('chevron', 13) +
-      '<strong>' + labels[page] + '</strong></div>' + button('New transaction', 'new-transaction', { type: 'primary', symbol: 'plus', attrs: 'data-shortcut="N"' }),
-    mobile: links(pages, true),
+      '<strong>' + labels[page] + '</strong></div><a href="#settings" class="icon-button settings-link" aria-label="Settings" title="Settings"' +
+      (page === 'settings' ? ' aria-current="page"' : '') + '>' + icon('settings', 23) + '</a>',
+    mobile: links(true),
     demo: demo ? '<div class="demo-strip">' + icon('lab', 18) + '<span><strong>Sample data</strong><span>Explore Milo with an example workspace.</span></span>' + button('Use my data', 'personal', { type: 'demo-button' }) + '</div>' : ''
   };
 }
