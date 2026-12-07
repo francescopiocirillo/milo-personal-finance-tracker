@@ -1,8 +1,8 @@
 import { accountColors, accountTypes, backup, balances, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
-import { catalogLifetime, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
+import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
-import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, investmentsPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -19,7 +19,7 @@ let period = '30';
 let payDay = defaultPayDay;
 let spendingCategory = '';
 let totalBalanceVisible = false;
-let investmentVisible = false;
+let cryptoVisible = false;
 let cryptoCatalog;
 let catalogRequest;
 let catalogError = '';
@@ -27,7 +27,7 @@ let cryptoQuotes = {};
 let quoteRequest;
 let quoteError = '';
 const quoteAttempts = new Map();
-const visibleSavings = new Set();
+const visibleAccountBalances = new Set();
 let autoCategorizeApplePay = false;
 let calendarDate = day();
 let filters = defaultFilters();
@@ -68,18 +68,18 @@ function render() {
   const conflicts = data.conflicts.length ? '<div class="conflict-strip">' + icon('alert', 18) + '<span>' +
     data.conflicts.length + (data.conflicts.length === 1 ? ' record has' : ' records have') +
     ' competing versions.</span>' + button('Review conflicts', 'conflicts', { type: 'quiet' }) + '</div>' : '';
-  const portfolio = pricePage() ? portfolioOf(data.holding, balances(data), cryptoQuotes) : null;
+  const portfolio = pricePage() ? portfolioOf(data.holding, balances(data), cryptoQuotes, data.account) : null;
   const shown = {
-    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleSavings, portfolio, investmentVisible }),
+    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleAccountBalances, portfolio, cryptoVisible }),
     transactions: () => transactions(data, filters, renderResults()),
     calendar: () => calendarPage(data, calendarDate),
-    investments: () => investmentsPage(portfolio, data.account, investmentVisible, {
+    crypto: () => cryptoPage(portfolio, data.account, cryptoVisible, {
       online: navigator.onLine, busy: Boolean(quoteRequest), error: quoteError
     }),
-    accounts: () => accountsPage(data, visibleSavings), categories: () => categoriesPage(data),
+    accounts: () => accountsPage(data, portfolio.accountValues, visibleAccountBalances), categories: () => categoriesPage(data),
     settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
       driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
-      accounts: demo ? [] : activeIncluding('account'), autoCategorizeApplePay })
+      accounts: demo ? [] : transactionAccounts(), autoCategorizeApplePay })
   };
   main.innerHTML = view.demo + conflicts + shown[page]();
   main.removeAttribute('aria-busy');
@@ -114,6 +114,7 @@ function go(id) {
 }
 
 function route() {
+  if (location.hash === '#investments') history.replaceState(null, '', '#crypto');
   const target = location.hash.slice(1);
   if (target && !Object.hasOwn(labels, target)) return;
   page = target || 'overview';
@@ -160,8 +161,8 @@ async function refresh(expected = personal(), { rerender = true } = {}) {
 async function selectWorkspace(sample) {
   await setMeta(db, 'sample', sample);
   demo = sample;
-  totalBalanceVisible = investmentVisible = false;
-  visibleSavings.clear();
+  totalBalanceVisible = cryptoVisible = false;
+  visibleAccountBalances.clear();
   spendingCategory = '';
   filters = defaultFilters();
   listPage = 0;
@@ -216,14 +217,19 @@ function activeIncluding(type, selected) {
   return [...data[type].values()].filter(item => !item.archived || item.id === selected).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const pricePage = () => page === 'investments' || page === 'overview';
+function transactionAccounts(previous, includeCrypto = false) {
+  return activeIncluding('account', previous).filter(item => includeCrypto || item.kind !== cryptoAccountType);
+}
+
+const pricePage = () => ['crypto', 'overview', 'accounts'].includes(page);
 
 function renderPrices() {
   if (!pricePage()) return;
-  const action = document.activeElement?.dataset.action;
+  const { action, id } = document.activeElement?.dataset ?? {};
   render();
-  if (action === 'crypto-refresh' || action === 'toggle-crypto') {
-    main.querySelector('[data-action="' + action + '"]')?.focus({ preventScroll: true });
+  if (action === 'crypto-refresh' || action === 'toggle-crypto' || action === 'toggle-balance') {
+    const record = id === undefined ? '' : '[data-id="' + CSS.escape(id) + '"]';
+    main.querySelector('[data-action="' + action + '"]' + record)?.focus({ preventScroll: true });
   }
 }
 
@@ -237,7 +243,7 @@ function refreshPrices(force = false) {
   pairs.forEach(pair => quoteAttempts.set(pair, now));
   quoteError = '';
   quoteRequest = loadCryptoQuotes(pairs);
-  if (page === 'investments') renderPrices();
+  if (page === 'crypto') renderPrices();
   quoteRequest.then(quotes => {
     cryptoQuotes = { ...cryptoQuotes, ...quotes };
     if (pairs.some(pair => !quotes[pair])) quoteError = 'Some prices could not be refreshed.';
@@ -288,31 +294,41 @@ async function prepareCatalog(force = false) {
   }
 }
 
-function openHolding(id = '') {
+function openHolding(id = '', selectedAccount = '') {
   const parents = recordsOf('holding', id);
   if (parents.length > 1) { openConflicts(); return; }
   const record = data.holding.get(id);
   if (id && !record) return;
   modal = { kind: 'holding', id, parents, asset: record };
-  const linked = record?.account ?? '';
-  const accounts = activeIncluding('account', linked);
-  const linkedMissing = linked && !accounts.some(item => item.id === linked);
-  const accountOptions = option('', 'None', linked) + accounts.map(item => option(item.id, item.name, linked)).join('') +
-    (linkedMissing ? option(linked, 'Previously linked account', linked) : '');
+  const selected = record?.cryptoAccount ?? selectedAccount;
+  const cryptoAccounts = activeIncluding('account', selected).filter(item => item.kind === cryptoAccountType);
+  const accountUnavailable = selected && !cryptoAccounts.some(item => item.id === selected);
+  const accountOptions = option('', 'Unassigned', selected) +
+    cryptoAccounts.map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('') +
+    (accountUnavailable ? option(selected, 'Previously assigned account', selected) : '');
   const asset = record ? '<p class="selected-crypto"><strong>' + escape(record.name) + '</strong> <span>' + escape(record.pair) + '</span></p>' :
     '<label class="wide"><span>Find a cryptocurrency</span><input id="crypto-search" type="search" placeholder="Search Bitcoin, ETH, or a symbol" autocomplete="off"></label>' +
     '<p class="selected-crypto" id="selected-crypto" role="status" hidden></p><div id="crypto-results" class="crypto-results" aria-label="EUR markets"></div>';
-  const accountFields = accounts.length || linked ? '<label><span>Linked account <small>optional</small></span><select name="linkedAccount">' +
-    accountOptions + '</select></label><div id="crypto-book-fields"' + (linked ? '' : ' hidden') + '>' +
-    '<label><span>Already included in that account</span>' + currencyInput('bookValue', amountValue(record?.bookValue), false) +
-    '<small>Milo deducts this amount from the account balance in Overview before adding the crypto value.</small></label></div>' : '';
+  const assignment = cryptoAccounts.length || selected ?
+    '<label class="wide"><span>Crypto account <small>optional</small></span><select name="cryptoAccount">' + accountOptions + '</select></label>' : '';
+  const legacy = record?.account;
+  let adjustment = '';
+  if (legacy) {
+    const cashAccounts = transactionAccounts(legacy);
+    const legacyOptions = option('', 'None', legacy) + cashAccounts.map(item => option(item.id, item.name, legacy)).join('') +
+      (cashAccounts.some(item => item.id === legacy) ? '' : option(legacy, 'Previously linked account', legacy));
+    adjustment = '<details class="wide holding-adjustment"><summary>Existing cash balance adjustment</summary>' +
+      '<p>Milo deducts this amount from the linked account balance in Overview. Keep the adjustment while the amount is still recorded there.</p>' +
+      '<label>Linked cash account<select name="legacyAccount">' + legacyOptions + '</select></label>' +
+      '<label id="legacy-book-value">Amount already included' + currencyInput('bookValue', amountValue(record.bookValue), false) + '</label></details>';
+  }
   modalShell(record ? 'Edit holding' : 'Add holding', 'Enter the quantity you own. Milo fetches the market price in euros.',
     '<form id="holding-form"><div class="form-grid">' + asset +
     '<label><span>Quantity</span><input id="crypto-quantity" name="quantity" inputmode="decimal" maxlength="58" autocomplete="off" placeholder="0.0000" required value="' +
     escape(record?.quantity ?? '') + '"></label>' +
     '<label><span>Total purchase cost <small>optional</small></span>' + currencyInput('cost', amountValue(record?.cost ?? undefined), false) +
-    '<small>Enter what you paid for the quantity you still hold.</small></label>' + accountFields +
-    (linkedMissing ? '<p class="selected-crypto">The previously linked account is unavailable on this device.</p>' : '') + '</div>' +
+    '<small>Enter what you paid for the quantity you still hold.</small></label>' + assignment +
+    (accountUnavailable ? '<p class="help-wide">The previously assigned Crypto account is unavailable on this device.</p>' : '') + adjustment + '</div>' +
     formActions(record ? 'Save changes' : 'Add holding', record ?
       button('Delete', 'delete-holding', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'coins');
   if (!record) {
@@ -325,7 +341,7 @@ function openTransaction(id, kind = 'expense', date = day()) {
   if (id && recordsOf('transaction', id).length > 1) { openConflicts(); return; }
   const entry = data.transaction.get(id);
   if (id && !entry) throw new Error('This transaction is no longer available.');
-  if (!id && !activeIncluding('account').length) {
+  if (!id && !transactionAccounts().length) {
     openRecord('account', '', { after: () => openTransaction('', kind, date) });
     return;
   }
@@ -344,8 +360,9 @@ function subOptions(category, selected, original) {
 
 function drawTransaction(fields) {
   const entry = modal.entry;
+  const isTransfer = fields.kind === 'transfer';
   const accountOptions = (key, selected, previous) => optionPlaceholder(key, selected) +
-    activeIncluding('account', previous).map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('');
+    transactionAccounts(previous, isTransfer).map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('');
   const categoryOptions = optionPlaceholder('Choose a category', fields.category) +
     activeIncluding('category', entry?.category).map(cat => option(cat.id, cat.name + (cat.archived ? ' (archived)' : ''), fields.category)).join('');
   const remainder = fields.kind === 'expense' ? '<label>Category<select name="category" required>' + categoryOptions +
@@ -353,10 +370,12 @@ function drawTransaction(fields) {
     '</select></label><p class="help-wide" id="subcategory-help">' + (fields.category && !activeIncluding('subcategory', entry?.subcategory).some(sub => sub.category === fields.category) ?
       'Add an active subcategory in Categories to use this category.' : '') + '</p>' :
     fields.kind === 'transfer' ? '<label>To account<select name="to" required>' + accountOptions('Choose destination', fields.to, entry?.to) + '</select></label>' : '';
-  const accountLabel = fields.kind === 'transfer' ? 'From account' : 'Account';
+  const accountLabel = isTransfer ? 'From account' : 'Account';
   const dateMax = entry?.date && entry.date > day() ? entry.date : day();
-  const accounts = activeIncluding('account', entry?.account);
-  const account = fields.account || (accounts.length === 1 ? accounts[0].id : '');
+  const accounts = transactionAccounts(entry?.account, isTransfer);
+  const account = accounts.some(item => item.id === fields.account) ? fields.account : (accounts.length === 1 ? accounts[0].id : '');
+  const transferHelp = isTransfer ? '<p class="help-wide" id="crypto-transfer-help" aria-live="polite">' +
+    cryptoTransferHelp(account, fields.to) + '</p>' : '';
   modalShell(entry ? 'Edit transaction' : 'New transaction', entry ? 'Update the details of this movement.' : 'Record an expense, income, or transfer.',
     '<form id="transaction-form"><div class="tabs form-tabs" aria-label="Transaction type">' + kinds.map(kind =>
       button(kindNames[kind], 'transaction-kind', { type: 'tab', attrs: 'data-kind="' + kind + '" aria-pressed="' + (kind === fields.kind) + '"' })).join('') +
@@ -364,9 +383,14 @@ function drawTransaction(fields) {
     (fields.kind === 'income' ? 'e.g. Monthly salary' : fields.kind === 'transfer' ? 'e.g. Move to savings' : 'e.g. Weekly groceries') + '" value="' +
     escape(fields.title) + '"></label><label>Amount' + currencyInput('amount', fields.amount) + '</label><label>Date<input type="date" name="date" required max="' +
     dateMax + '" value="' + escape(fields.date) + '"></label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
-    accountOptions('Choose an account', account, entry?.account) + '</select></label>' + remainder + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
+    accountOptions('Choose an account', account, entry?.account) + '</select></label>' + remainder + transferHelp + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
     escape(fields.notes) + '</textarea></label></div>' + formActions(entry ? 'Save changes' : 'Add transaction', entry ?
       button('Delete', 'delete-transaction', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'list');
+}
+
+function cryptoTransferHelp(from, to) {
+  return [from, to].some(id => data.account.get(id)?.kind === cryptoAccountType) ?
+    'Use the actual amount paid or received. Update the holding quantity in Crypto after saving.' : '';
 }
 
 function openRecord(type, id, context = {}) {
@@ -374,20 +398,29 @@ function openRecord(type, id, context = {}) {
   const record = data[type].get(id);
   if (id && !record) throw new Error('This record is no longer available.');
   const palette = type === 'account' ? accountColors : colors;
-  const fields = record ?? { name: '', kind: 'Checking', opening: 0, color: palette[data[type].size % palette.length], category: context.parent };
+  const fields = record ?? { name: '', kind: context.accountKind ?? 'Checking', opening: 0, color: palette[data[type].size % palette.length], category: context.parent };
   const title = titleFor[type];
   modal = { kind: 'record', type, id, record, parent: fields.category, parents: recordsOf(type, id), after: context.after };
-  const form = type === 'account' ? '<label>Type<select name="kind">' + accountTypes.map(value => option(value, value, fields.kind)).join('') +
-    '</select></label><label>Opening balance' + currencyInput('opening', amountValue(fields.opening)) + '</label><p class="help-wide">Enter a negative balance for money you owe.</p>' : '';
+  const isCrypto = fields.kind === cryptoAccountType;
+  const allowedTypes = record && isCrypto ? [cryptoAccountType] : accountTypes.filter(kind =>
+    kind !== cryptoAccountType || (!record && !context.after));
+  const form = type === 'account' ? '<label>Type<select name="kind">' + allowedTypes.map(value => option(value, value, fields.kind)).join('') +
+    '</select></label><div id="account-opening"' + (isCrypto ? ' hidden' : '') + '><label>Opening balance' +
+    currencyInput('opening', amountValue(fields.opening), !isCrypto) + '</label></div>' +
+    '<p class="help-wide" id="fiat-account-help"' + (isCrypto ? ' hidden' : '') + '>Enter a negative balance for money you owe.</p>' +
+    '<p class="help-wide" id="crypto-account-help"' + (isCrypto ? '' : ' hidden') + '>The balance comes from the market value of holdings assigned to this account.</p>' : '';
   const colorField = type === 'subcategory' ? '' : '<label class="wide">Color<select name="color">' +
     palette.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
   const remove = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-record', { type: 'quiet', symbol: 'archive' }) : '';
-  const history = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
+  const activity = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
+  const holding = record && isCrypto && !record.archived ? button('Add holding', 'add-account-holding', {
+    type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"'
+  }) : '';
   const caption = type === 'account' ? (context.after ? 'Create an account to record your first transaction.' : 'Set where your money is held.') :
     type === 'subcategory' ? 'Under ' + (data.category.get(fields.category)?.name ?? 'an expense category') : 'Create a group for related expenses.';
   modalShell((record ? 'Edit ' : 'Add ') + title.toLowerCase(), caption, '<form id="record-form"><div class="form-grid"><label class="wide">Name<input required name="name" maxlength="70" value="' +
     escape(fields.name) + '" placeholder="' + (type === 'account' ? 'e.g. Everyday Checking' : type === 'category' ? 'e.g. Travel' : 'e.g. Hotels') + '"></label>' +
-    form + colorField + '</div>' + formActions(record ? 'Save changes' : 'Add ' + title.toLowerCase(), remove + history) + '</form>', type === 'account' ? accountIcon(fields.kind) : 'tag');
+    form + colorField + '</div>' + formActions(record ? 'Save changes' : 'Add ' + title.toLowerCase(), remove + activity + holding) + '</form>', type === 'account' ? accountIcon(fields.kind) : 'tag');
 }
 
 function confirmDialog(title, caption, submit, onConfirm, symbol = 'alert') {
@@ -406,9 +439,14 @@ function conflictDetail(variant) {
       sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
   }
   if (variant.type === 'holding') {
-    return value.pair + ' · ' + (investmentVisible ? value.quantity + (value.cost === null ? '' : ' · ' + euros(value.cost)) : 'Amounts hidden');
+    const account = data.account.get(value.cryptoAccount)?.name ?? (value.cryptoAccount ? 'Crypto account unavailable' : 'Unassigned');
+    const amounts = cryptoVisible ? value.quantity + (value.cost === null ? '' : ' · ' + euros(value.cost)) : 'Amounts hidden';
+    return [value.pair, account, amounts].join(' · ');
   }
-  if (variant.type === 'account') return value.kind + ' · ' + euros(value.opening) + ' opening balance · ' + (value.archived ? 'Archived' : 'Active');
+  if (variant.type === 'account') {
+    const valuation = value.kind === cryptoAccountType ? 'Market value' : euros(value.opening) + ' opening balance';
+    return value.kind + ' · ' + valuation + ' · ' + (value.archived ? 'Archived' : 'Active');
+  }
   if (variant.type === 'category') return 'Color: ' + value.color + ' · ' + (value.archived ? 'Archived' : 'Active');
   return (data.category.get(value.category)?.name ?? 'Unknown category') + ' · ' + (value.archived ? 'Archived' : 'Active');
 }
@@ -530,6 +568,7 @@ const actions = {
   'new-transaction': el => openTransaction('', 'expense', el.dataset.date),
   'new-account': () => openRecord('account', ''),
   'add-holding': () => openHolding(),
+  'add-account-holding': el => openHolding('', el.dataset.id),
   'edit-holding': el => openHolding(el.dataset.id),
   'retry-catalog': () => prepareCatalog(true),
   'pick-crypto': el => {
@@ -548,13 +587,13 @@ const actions = {
   },
   'crypto-refresh': () => refreshPrices(true),
   'toggle-crypto': () => {
-    investmentVisible = !investmentVisible;
+    cryptoVisible = !cryptoVisible;
     renderPrices();
   },
   'toggle-balance': el => {
     const { id } = el.dataset;
     if (!id) totalBalanceVisible = !totalBalanceVisible;
-    else if (!visibleSavings.delete(id)) visibleSavings.add(id);
+    else if (!visibleAccountBalances.delete(id)) visibleAccountBalances.add(id);
     render();
     main.querySelector('[data-action="toggle-balance"][data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
   },
@@ -632,7 +671,7 @@ const actions = {
   },
   backup: async () => {
     const operations = await read(db, 'personal');
-    download(JSON.stringify(backup(operations), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
+    download(JSON.stringify(backup(operations, cryptoQuotes), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
     toast('Personal backup downloaded.');
   },
   import: () => $('#backup-picker').click(),
@@ -695,8 +734,17 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const { id, value, name } = event.target;
-  if (name === 'linkedAccount' && modal?.kind === 'holding') {
-    $('#crypto-book-fields').hidden = !value;
+  if (name === 'kind' && modal?.kind === 'record' && modal.type === 'account') {
+    const isCrypto = value === cryptoAccountType;
+    $('#account-opening').hidden = isCrypto;
+    $('#account-opening input').required = !isCrypto;
+    $('#fiat-account-help').hidden = isCrypto;
+    $('#crypto-account-help').hidden = !isCrypto;
+  } else if (name === 'legacyAccount' && modal?.kind === 'holding') {
+    $('#legacy-book-value').hidden = !value;
+  } else if (['account', 'to'].includes(name) && $('#crypto-transfer-help')) {
+    const { account, to } = formData('transaction-form');
+    $('#crypto-transfer-help').textContent = cryptoTransferHelp(account, to);
   } else if (id === 'overview-period' || id === 'pay-day') {
     if (id === 'overview-period') period = value;
     else payDay = Number(value);
@@ -722,16 +770,22 @@ document.addEventListener('change', event => {
 
 async function submitHolding() {
   const { id, parents, asset } = modal;
-  const { quantity: rawQuantity, cost: rawCost, linkedAccount: account = '', bookValue: rawBookValue } = formData('holding-form');
+  const { quantity: rawQuantity, cost: rawCost, cryptoAccount = '', legacyAccount: account = '', bookValue: rawBookValue } = formData('holding-form');
   const quantity = quantityFromInput(rawQuantity);
   const cost = rawCost.trim() ? centsFromInput(rawCost) : null;
   const bookValue = account ? centsFromInput(rawBookValue) : 0;
   if (!asset) throw new Error('Choose a cryptocurrency from the search results.');
+  if (bookValue === null) {
+    $('.holding-adjustment').open = true;
+    throw new Error('Enter the amount already included in the linked cash account.');
+  }
   if (!quantity) throw new Error('Enter a positive quantity with up to 36 decimal places.');
   if (rawCost.trim() && cost === null) throw new Error('Enter a purchase cost with up to two decimal places.');
-  if (bookValue === null) throw new Error('Enter the amount already included in the linked account.');
+  if (cryptoAccount && data.account.get(cryptoAccount)?.kind !== cryptoAccountType && cryptoAccount !== asset.cryptoAccount) {
+    throw new Error('Choose a Crypto account.');
+  }
   const { name, pair } = asset;
-  await save('holding', id || crypto.randomUUID(), { name, pair, quantity, cost, account, bookValue }, parents,
+  await save('holding', id || crypto.randomUUID(), { name, pair, quantity, cost, account, bookValue, cryptoAccount }, parents,
     id ? 'Holding updated.' : 'Holding added.');
 }
 
@@ -741,6 +795,10 @@ async function submitTransaction() {
   if (!form.title.trim()) throw new Error('Enter a description.');
   if (amount === null || amount <= 0) throw new Error('Enter a positive amount with up to two decimal places.');
   if (form.kind === 'transfer' && form.account === form.to) throw new Error('Choose a different destination account.');
+  const fromCrypto = data.account.get(form.account)?.kind === cryptoAccountType;
+  const toCrypto = data.account.get(form.to)?.kind === cryptoAccountType;
+  if (fromCrypto && form.kind !== 'transfer') throw new Error('Choose a cash account for income or expenses.');
+  if (fromCrypto && toCrypto) throw new Error('Choose a cash account for one side of the transfer.');
   const value = {
     title: form.title.trim(), kind: form.kind, amount, date: form.date, account: form.account,
     to: form.kind === 'transfer' ? form.to : '', category: form.kind === 'expense' ? form.category : '',
@@ -760,7 +818,9 @@ async function submitRecord() {
   const archived = record?.archived ?? false;
   let value = { name, archived };
   if (type === 'account') {
-    const opening = centsFromInput(form.opening, true);
+    const isCrypto = form.kind === cryptoAccountType;
+    if (record && isCrypto !== (record.kind === cryptoAccountType)) throw new Error('Create a separate account to change how its balance is calculated.');
+    const opening = isCrypto ? 0 : centsFromInput(form.opening, true);
     if (opening === null) throw new Error('Enter a balance with up to two decimal places.');
     value = { ...value, kind: form.kind, color: form.color, opening };
   } else if (type === 'category') value = { ...value, color: form.color, icon: record?.icon ?? 'tag' };
@@ -869,10 +929,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     scheduleSync(150);
     refreshPrices();
-  } else if (totalBalanceVisible || investmentVisible || visibleSavings.size) {
-    totalBalanceVisible = investmentVisible = false;
-    visibleSavings.clear();
-    if (pricePage() || page === 'accounts') render();
+  } else if (totalBalanceVisible || cryptoVisible || visibleAccountBalances.size) {
+    totalBalanceVisible = cryptoVisible = false;
+    visibleAccountBalances.clear();
+    if (pricePage()) render();
   }
 });
 
@@ -895,7 +955,7 @@ async function init() {
   if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
   await refresh(personal(), { rerender: false });
   if (!demo && clientId) prepareIdentity();
-  if (location.hash && !Object.hasOwn(labels, location.hash.slice(1))) {
+  if (location.hash && location.hash !== '#investments' && !Object.hasOwn(labels, location.hash.slice(1))) {
     render();
     refreshPrices();
   } else route();

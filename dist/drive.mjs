@@ -1,3 +1,4 @@
+import { cryptoAccountType } from './investments.mjs';
 import { applePayCategories, isApplePayCapture, readDocument, reconcile, version } from './model.mjs';
 import { append, applePayPreferenceKey, claimDrive, read, setMeta } from './store.mjs';
 
@@ -84,7 +85,7 @@ async function request(url, token, options = {}) {
 
 async function remoteFiles(token) {
   const params = new URLSearchParams({
-    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-')",
+    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-' or name contains 'milo-crypto-')",
     fields: 'nextPageToken,incompleteSearch,files(id)', pageSize: '1000'
   });
   const result = [];
@@ -97,12 +98,18 @@ async function remoteFiles(token) {
   } while (true);
 }
 
+function batchPrefix(op) {
+  // Earlier versions can keep reading the parts of the journal they support.
+  if ((op.type === 'account' && op.value.kind === cryptoAccountType) ||
+    (op.type === 'holding' && op.value?.cryptoAccount)) return 'milo-crypto-';
+  if (op.type === 'holding') return 'milo-holdings-';
+  return 'ledger-changes-';
+}
+
 async function createBatch(operations, token) {
   // Each upload creates a new file, so an upload from one device cannot replace another device's changes.
   const boundary = 'ledger_' + crypto.randomUUID();
-  // Older versions only list ledger-changes files and can still sync their transactions.
-  const prefix = operations[0].type === 'holding' ? 'milo-holdings-' : 'ledger-changes-';
-  const name = prefix + crypto.randomUUID() + '.json';
+  const name = batchPrefix(operations[0]) + crypto.randomUUID() + '.json';
   const metadata = { name, parents: ['appDataFolder'], mimeType: 'application/json' };
   const doc = { format: 'ledger-changes', version, operations };
   const body = [
@@ -155,8 +162,13 @@ export async function syncDrive(db, token, clientId, fetchFiles = remoteFiles, s
   }
   // Re-read the journal after downloading so this sync can also pick up edits made while it was running.
   const pending = (await read(db, 'personal')).filter(op => !known.has(op.id));
-  const batches = [pending.filter(op => op.type !== 'holding'), pending.filter(op => op.type === 'holding')];
-  for (const batch of batches) {
+  const batches = new Map();
+  for (const op of pending) {
+    const prefix = batchPrefix(op);
+    if (!batches.has(prefix)) batches.set(prefix, []);
+    batches.get(prefix).push(op);
+  }
+  for (const batch of batches.values()) {
     for (let cursor = 0; cursor < batch.length; cursor += 160) {
       const file = await sendBatch(batch.slice(cursor, cursor + 160), token);
       await append(db, 'personal', [], [file]);

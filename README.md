@@ -34,17 +34,19 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 - **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye buttons to reveal the total balance or a Savings account balance.
 - **Transactions** records expenses, income, and transfers. Use the floating **+** to add one from any screen. Search by description or note, or filter by type, account, category, and date.
 - **Calendar** shows daily income and expense totals in a monthly view. Select a day to see its transactions or add one with the date already filled in.
-- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, and welfare accounts. Set an opening balance, including a negative one, and archive accounts while keeping their history.
+- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history.
 - **Categories** groups expenses into editable categories and subcategories.
-- **Investments** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
+- **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
 
 ## Track crypto
 
-1. Open **Investments → Add holding**. Search for Bitcoin, Ethereum, or any crypto in Kraken’s EUR catalog.
-2. Enter the exact **Quantity** shown by your broker or wallet. Optionally enter the **Total purchase cost** for the quantity you hold to see its estimated unrealized gain or loss.
-3. If you already include that holding in one of Milo’s account balances, select the **Linked account** and enter the euro amount already included. Overview deducts that amount up to the account’s available balance before adding the crypto market value. Leave the account blank if the holding is tracked only in Investments.
+1. In **Accounts → Add account**, choose **Crypto** and name the account after your broker or wallet.
+2. Open **Crypto → Add holding**. Choose a cryptocurrency from Kraken’s EUR catalog, select the Crypto account, and enter the exact **Quantity** from your broker. The **Total purchase cost** is optional and shows your estimated unrealized gain or loss.
+3. Keep any uninvested euros in a regular account. To record a purchase or sale from a tracked cash account, use **New transaction → Transfer** between the cash and Crypto accounts. Then update the holding quantity and cost in **Crypto**. The transfer adjusts your cash and stays out of income and expense totals.
 
-Milo checks prices while Overview or Investments is open and online. While offline, it uses the last available prices and shows when it fetched them. Kraken receives the requested market pairs. Quantities, costs, and account details stay in Milo’s ledger and are included in JSON backups and optional Google Drive sync. [Kraken’s public market data](https://docs.kraken.com/api-reference/market-data/get-ticker-information)
+A Crypto account shows the market value of its holdings in **Accounts**. **Overview** adds cash and crypto once, including any unassigned holdings. A holding that already had a cash balance adjustment keeps it when assigned to a Crypto account. You can edit that adjustment from the holding’s **Existing cash balance adjustment**.
+
+Milo checks prices while Overview, Accounts, or Crypto is open and online. While offline, it uses the last available prices. Kraken receives the requested market pairs. Quantities, costs, and account details stay in Milo’s ledger and are included in JSON backups and optional Google Drive sync. [Kraken’s public market data](https://docs.kraken.com/api-reference/market-data/get-ticker-information)
 
 ## Run it locally
 
@@ -83,7 +85,7 @@ Each browser origin has its own ledger storage. GitHub Pages projects under the 
 
 The JSON backup is plain text, stores amounts in cents, and can include revisions of deleted entries. Transfers change the two account balances without affecting income or expense totals. Archived accounts still contribute to the total balance.
 
-To restore a backup with crypto holdings, use a version of Milo that includes Investments.
+Update Milo on each device to sync or restore Crypto accounts and the holdings assigned to them.
 
 ## Optional Google Drive sync
 

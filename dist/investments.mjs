@@ -4,6 +4,7 @@ const names = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE
 const featured = ['BTC/EUR', 'ETH/EUR'];
 const decimals = /^\d{1,20}(?:\.\d{1,36})?$/;
 
+export const cryptoAccountType = 'Crypto';
 export const quoteLifetime = 5 * 60 * 1000;
 export const catalogLifetime = 24 * 60 * 60 * 1000;
 export const validMarketPair = pair => typeof pair === 'string' && /^[A-Z0-9][A-Z0-9._-]{0,29}\/EUR$/.test(pair);
@@ -22,13 +23,26 @@ function marketValue(quantity, price) {
   return cents <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(cents) : null;
 }
 
-export function portfolioOf(holdings, ledgerTotals, quotes) {
+function addValues(left, right) {
+  if (left === null || right === null) return null;
+  const total = left + right;
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+export function portfolioOf(holdings, ledgerTotals, quotes, accounts) {
+  const accountValues = new Map(ledgerTotals);
+  for (const [id, account] of accounts) {
+    if (account.kind === cryptoAccountType) accountValues.set(id, 0);
+  }
   const allocations = new Map();
   const positions = [...holdings.values()].sort((a, b) => a.name.localeCompare(b.name) || a.pair.localeCompare(b.pair)).map(holding => {
-    const { account, bookValue, pair, quantity, cost } = holding;
+    const { account, bookValue, cryptoAccount, pair, quantity, cost } = holding;
     if (account) allocations.set(account, (allocations.get(account) ?? 0) + bookValue);
     const quote = quotes[pair];
     const value = quote ? marketValue(quantity, quote.price) : null;
+    if (accounts.get(cryptoAccount)?.kind === cryptoAccountType) {
+      accountValues.set(cryptoAccount, addValues(accountValues.get(cryptoAccount), value));
+    }
     return { ...holding, quote, value, gain: value === null || cost === null ? null : value - cost };
   });
   // A linked amount is already included in the account. Any excess cash stays in the account balance.
@@ -39,9 +53,9 @@ export function portfolioOf(holdings, ledgerTotals, quotes) {
     cash += balance - included;
     deducted += included;
   }
-  const value = positions.every(item => item.value !== null) ? positions.reduce((sum, item) => sum + item.value, 0) : null;
+  const value = positions.reduce((sum, item) => addValues(sum, item.value), 0);
   const lastChecked = positions.map(item => item.quote?.at).filter(Boolean).sort()[0];
-  return { positions, cash, value: Number.isSafeInteger(value) ? value : null, deducted, lastChecked };
+  return { positions, cash, value, accountValues, deducted, lastChecked };
 }
 
 async function request(path, params = {}) {

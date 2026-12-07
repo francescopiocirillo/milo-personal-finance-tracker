@@ -1,4 +1,4 @@
-const CACHE = 'ledger-shell-v13';
+const CACHE = 'ledger-shell-v14';
 const shell = ['./index.html', './style.css', './app.mjs', './ui.mjs', './model.mjs', './store.mjs', './drive.mjs', './investments.mjs',
   './manifest.webmanifest', './icons/ledger.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/maskable-512.png'];
 const absolute = path => new URL(path, self.registration.scope).href;

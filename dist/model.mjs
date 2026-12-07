@@ -1,7 +1,7 @@
-import { quantityFromInput, validMarketPair } from './investments.mjs';
+import { cryptoAccountType, portfolioOf, quantityFromInput, validMarketPair } from './investments.mjs';
 
 export const version = 1;
-export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid', 'Welfare', 'Other'];
+export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid', 'Welfare', 'Other', cryptoAccountType];
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
 export const accountColors = [...colors, 'teal', 'indigo', 'orange', 'berry'];
 export const kinds = ['expense', 'income', 'transfer'];
@@ -168,7 +168,9 @@ export async function applePayCategories(operations, eligible) {
 }
 
 export function balances(data) {
-  const totals = new Map([...data.account].map(([id, account]) => [id, account.opening]));
+  // Crypto accounts get a market valuation from holdings. Transfers only affect their fiat side here.
+  const totals = new Map([...data.account].filter(([, account]) => account.kind !== cryptoAccountType)
+    .map(([id, account]) => [id, account.opening]));
   for (const entry of data.transaction.values()) {
     if (totals.has(entry.account)) totals.set(entry.account, totals.get(entry.account) + (entry.kind === 'income' ? entry.amount : -entry.amount));
     if (entry.kind === 'transfer' && totals.has(entry.to)) totals.set(entry.to, totals.get(entry.to) + entry.amount);
@@ -290,15 +292,18 @@ function cleanOperation(op) {
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
   } else if (op.type === 'holding') {
-    const { name, pair, quantity, cost, account, bookValue } = v;
+    const { name, pair, quantity, cost, account, bookValue, cryptoAccount = '' } = v;
     if (!required(name, 70) || !validMarketPair(pair) || typeof quantity !== 'string' || quantityFromInput(quantity) !== quantity ||
       (cost !== null && (!validAmount(cost) || cost < 0)) || !validRef(account) || !validAmount(bookValue) ||
-      bookValue < 0 || (!account && bookValue !== 0)) throw invalidFormat();
+      bookValue < 0 || (!account && bookValue !== 0) || !validRef(cryptoAccount) ||
+      (cryptoAccount && cryptoAccount === account)) throw invalidFormat();
     value = { name, pair, quantity, cost, account, bookValue };
+    if (cryptoAccount) value.cryptoAccount = cryptoAccount;
   } else {
     if (!required(v.name, 70) || typeof v.archived !== 'boolean') throw invalidFormat();
     const { name, archived } = v;
-    if (op.type === 'account' && accountTypes.includes(v.kind) && accountColors.includes(v.color) && validAmount(v.opening)) {
+    if (op.type === 'account' && accountTypes.includes(v.kind) && accountColors.includes(v.color) && validAmount(v.opening) &&
+      (v.kind !== cryptoAccountType || v.opening === 0)) {
       value = { name, kind: v.kind, color: v.color, opening: v.opening, archived };
     } else if (op.type === 'category' && colors.includes(v.color) && ['home', 'coffee', 'train', 'sparkle', 'bag', 'heart', 'tag'].includes(v.icon)) {
       value = { name, color: v.color, icon: v.icon, archived };
@@ -352,12 +357,12 @@ export function reconcile(current, additions) {
   return inserted;
 }
 
-export function backup(operations) {
+export function backup(operations, quotes = {}) {
   const data = viewOf([...seedOps, ...operations]);
-  const totals = balances(data);
+  const { accountValues } = portfolioOf(data.holding, balances(data), quotes, data.account);
   return {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',
-    accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: totals.get(a.id) })),
+    accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: accountValues.get(a.id) })),
     categories: [...data.category.values()], subcategories: [...data.subcategory.values()],
     transactions: orderedTransactions(data), holdings: [...data.holding.values()], operations
   };
