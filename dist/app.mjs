@@ -307,7 +307,7 @@ function openAbout() {
   modal = { kind: 'about' };
   modalShell('About Milo', '', '<div class="about-copy">' +
     '<p>I built Milo when I started working and wanted to see where my money went, what I had across my accounts, and how much I spent between paydays.</p>' +
-    '<p>My grandmother used to repeat an old saying from Irpinia.</p>' +
+    '<p>My grandmother used to repeat a saying from Campania.</p>' +
     '<blockquote><p lang="nap"><em>Astìpate ’o milo pe’ quanno te vène sete.</em></p><p>“Save the apple for when you get thirsty.”</p></blockquote>' +
     '<p>That’s where Milo gets its name. I also wanted my records to stay readable over time, so Milo can export movements as CSV and back up the full ledger as JSON.</p></div>', 'info');
 }

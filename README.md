@@ -19,7 +19,7 @@
 
 ## Why I built Milo
 
-My grandmother used to repeat this saying in dialect.
+My grandmother used to repeat this saying from Campania.
 
 > *Astìpate ’o milo pe’ quanno te vène sete.*
 >
