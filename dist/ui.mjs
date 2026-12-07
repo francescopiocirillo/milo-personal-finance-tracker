@@ -342,7 +342,22 @@ function settingRow(symbol, title, copy, action) {
   return '<div class="setting-row">' + badge(symbol, 'green') + '<div><strong>' + title + '</strong><p>' + copy + '</p></div>' + action + '</div>';
 }
 
-export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin }) {
+function applePaySettings(accounts) {
+  const guide = 'https://github.com/francescopiocirillo/milo-personal-finance-tracker/blob/main/docs/apple-pay.md';
+  const accountRows = accounts.length ? accounts.map(account =>
+    '<div class="setting-row apple-pay-account">' + badge(accountIcon(account.kind), account.color) +
+    '<div><strong>' + escape(account.name) + '</strong><p><code>' + escape(account.id) + '</code></p></div>' +
+    button('Copy ID', 'copy-apple-pay-account', { attrs: 'data-id="' + escape(account.id) +
+      '" aria-label="Copy account ID for ' + escape(account.name) + '"' }) + '</div>').join('') :
+    '<p class="help">Add an account in your personal workspace to see its ID here.</p>';
+  return '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Apple Pay</h2>' +
+    '<p>Capture contactless iPhone payments with Shortcuts and Google Drive.</p></div></div>' +
+    '<div class="drive-settings-body"><p class="help"><a href="' + guide +
+    '" target="_blank" rel="noopener noreferrer">Set up Apple Pay capture</a></p>' +
+    '<details class="setup"><summary>Account IDs for Shortcuts</summary>' + accountRows + '</details></div></section>';
+}
+
+export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [] }) {
   const disconnect = button('Disconnect', 'disconnect');
   const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) + disconnect : clientId ?
     button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) : '';
@@ -362,6 +377,7 @@ export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syn
       '<label>OAuth client ID<input name="client" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="…apps.googleusercontent.com" value="' +
       escape(clientId) + '"' + (binding ? ' readonly' : ' required') + '></label>' + (binding ? '' : '<button type="submit" class="button secondary">Save client ID</button>') +
       '</form><p class="help">Sync runs while Milo is open and connected. Reconnect after the Google session expires. Keep a JSON backup for independent access to your data.</p></details></div>') + '</section>' +
+    applePaySettings(accounts) +
     '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Data and backups</h2><p>Keep a copy of your ledger in open formats.</p></div></div>' +
     settingRow('download', 'Export transactions', 'Download a CSV for Excel, Numbers, or a text editor.', button('Export CSV', 'csv')) +
     settingRow('archive', 'Download full backup', 'Save the personal ledger, its opening balances, and its change history as JSON.', button('Download JSON', 'backup')) +

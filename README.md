@@ -80,6 +80,10 @@ I wanted to use the same ledger on multiple devices with an existing Google acco
 
 [Follow the Google Drive setup guide](./docs/google-drive-sync.md) to create the OAuth client, configure local and GitHub Pages addresses, and connect your devices.
 
+## Optional Apple Pay capture
+
+Use an iPhone Shortcuts automation and a Google Apps Script in your own account to capture contactless Wallet payments. Milo reads the expenses from its private Google Drive folder on the next sync. [Follow the Apple Pay setup guide](./docs/apple-pay.md).
+
 ## Project structure
 
 Milo is written in HTML, CSS, and JavaScript with native ES modules. A static host can serve `dist/` directly.

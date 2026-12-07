@@ -60,7 +60,8 @@ function render() {
     calendar: () => calendarPage(data, calendarDate),
     accounts: () => accountsPage(data), categories: () => categoriesPage(data),
     settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
-      driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin })
+      driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
+      accounts: demo ? [] : activeIncluding('account') })
   };
   main.innerHTML = view.demo + conflicts + shown[page]();
   main.removeAttribute('aria-busy');
@@ -464,6 +465,10 @@ const actions = {
   'drive-settings': () => {
     go('settings');
     requestAnimationFrame(() => $('#drive-settings')?.scrollIntoView({ block: 'nearest' }));
+  },
+  'copy-apple-pay-account': async el => {
+    await navigator.clipboard.writeText(el.dataset.id);
+    toast('Account ID copied.');
   },
   connect,
   sync: () => runSync(true),

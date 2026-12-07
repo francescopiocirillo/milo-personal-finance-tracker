@@ -304,6 +304,7 @@ select {
 .setup summary { cursor: pointer; color: var(--green); font-weight: 660; font-size: .84rem; min-height: 25px; padding-block: .25rem; }
 .setup ol { font-size: .88rem; line-height: 1.5; color: #4a594f; padding-left: 1.28rem; margin: .5rem 0 .8rem; }
 .setup li + li { margin-top: .38rem; }
+.apple-pay-account code { overflow-wrap: anywhere; }
 .origin { overflow-wrap: anywhere; }
 .client-form { display: flex; gap: .5rem; align-items: end; max-width: 680px; }
 .client-form label { flex: 1; display: grid; gap: .3rem; font-size: .82rem; font-weight: 600; min-width: 0; }

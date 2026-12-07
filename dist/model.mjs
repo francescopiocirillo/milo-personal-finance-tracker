@@ -8,6 +8,9 @@ export const maximumCents = 99_999_999_999;
 export const defaultPayDay = 27;
 export const overviewPeriods = { '30': 'Last 30 days', '90': 'Last 90 days', month: 'This month', cycle: 'Pay cycle' };
 const epoch = '2000-01-01T00:00:00.000Z';
+const applePayCategory = 'apple-pay';
+const applePayReview = 'apple-pay-to-review';
+const applePayRecord = /^apple-pay-[0-9a-f]{64}$/;
 
 export function day(date = new Date()) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -117,7 +120,38 @@ export function viewOf(operations) {
     if (value) result[type].set(record, { ...value, id: record });
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
+  applyApplePayCategories(result, byId);
   return result;
+}
+
+function applyApplePayCategories(data, byId) {
+  const captures = [];
+  for (const entry of data.transaction.values()) {
+    if (entry.kind !== 'expense' || !applePayRecord.test(entry.id)) continue;
+    const original = byId.get(entry.id);
+    if (original?.record !== entry.id || original.value?.subcategory !== applePayReview ||
+      original.value.title === 'Apple Pay purchase') continue;
+    const merchant = original.value.title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    captures.push({ entry, original, merchant });
+  }
+  captures.sort((a, b) => a.original.at.localeCompare(b.original.at) || a.entry.id.localeCompare(b.entry.id));
+
+  // Derive categories from earlier confirmed purchases so every device can sort the same immutable capture.
+  const learned = new Map();
+  for (const { entry, original, merchant } of captures) {
+    const revisions = data.heads.get('transaction:' + entry.id);
+    if (revisions.length !== 1) continue;
+    if (revisions[0].id === original.id) {
+      const category = learned.get(merchant);
+      if (category) data.transaction.set(entry.id, { ...entry, ...category });
+    } else if (entry.category !== applePayCategory) {
+      const category = data.category.get(entry.category);
+      const subcategory = data.subcategory.get(entry.subcategory);
+      if (category && subcategory && !category.archived && !subcategory.archived && subcategory.category === category.id) {
+        learned.set(merchant, { category: category.id, subcategory: subcategory.id });
+      }
+    }
+  }
 }
 
 export function balances(data) {
