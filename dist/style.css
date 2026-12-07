@@ -211,12 +211,14 @@ select {
 .bar-group:is(:hover, :focus) .chart-tip { display: block; }
 .chart-note { color: var(--muted); font-size: .73rem; line-height: 1.4; padding: .2rem 1.1rem .85rem; }
 .account-list { padding: 0 .95rem .78rem; }
-.account-row {
-  border: 0; border-top: 1px solid #eeefe7; background: transparent; color: var(--ink); text-align: left;
-  min-height: 56px; padding: .52rem .22rem; display: flex; align-items: center; width: 100%; gap: .62rem;
-}
+.account-row { display: flex; align-items: center; gap: .35rem; padding-inline: .22rem; border-top: 1px solid #eeefe7; }
 .account-row:hover { background: #f5f6ef; }
-.account-row .account-amount { margin-left: auto; font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.account-entry {
+  border: 0; background: transparent; color: var(--ink); text-align: left; min-width: 0; min-height: 56px;
+  padding: .52rem 0; display: flex; align-items: center; flex: 1; gap: .62rem;
+}
+.account-entry:focus-visible { outline-offset: -2px; border-radius: 6px; }
+.account-entry .account-amount { margin-left: auto; font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .entry-text { min-width: 0; line-height: 1.25; display: block; }
 .entry-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; font-size: .84rem; font-weight: 640; }
 .entry-text small { font-size: .72rem; color: var(--muted); margin-top: .22rem; display: block; }
@@ -250,6 +252,9 @@ select {
 .transactions-table .entry-amount.transfer { color: #617273; }
 .icon-button { display: grid; place-items: center; border: 0; border-radius: 6px; min-width: 31px; min-height: 31px; padding: .3rem; background: transparent; color: #55665a; }
 .icon-button:hover { background: #edf0e7; color: var(--ink); }
+.balance-toggle { flex: 0 0 auto; width: 38px; height: 38px; }
+.metric-lead .balance-toggle { background: #d2e0c3; color: var(--green-dark); }
+.metric-lead .balance-toggle:hover { background: #c5d6b4; }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .48rem; padding: 1.6rem 1rem 1.8rem; min-height: 171px; justify-content: center; }
 .empty strong { font-size: .93rem; }
 .empty p { font-size: .82rem; color: var(--muted); }
@@ -275,7 +280,7 @@ select {
 .account-group { margin-bottom: .9rem; }
 .account-group .account-row { padding-inline: 1.05rem; }
 .account-group .account-row:last-child { border-radius: 0 0 11px 11px; }
-.account-group .account-row > svg { margin-left: .4rem; color: var(--muted); }
+.account-group .account-entry > svg { margin-left: .4rem; color: var(--muted); }
 .category-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 .category-card { padding: .9rem; display: flex; flex-direction: column; }
 .category-head { display: flex; gap: .65rem; align-items: center; }
@@ -377,7 +382,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .chart { margin-inline: .7rem; gap: .35rem; }
   .transactions-table th:nth-child(3) { min-width: 94px; }
   .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .account-row { gap: .42rem; }
+  .account-entry { gap: .42rem; }
   .account-row .badge { width: 31px; height: 31px; }
 }
 @media (max-width: 780px) {

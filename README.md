@@ -31,7 +31,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 
 ## What it does
 
-- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today.
+- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye buttons to reveal the total balance or a Savings account balance.
 - **Transactions** records expenses, income, and transfers. Search by description or note, or filter by type, account, category, and date.
 - **Calendar** shows daily income and expense totals in a monthly view. Select a day to see its transactions or add one with the date already filled in.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, and welfare accounts. Set an opening balance, including a negative one, and archive accounts while keeping their history.

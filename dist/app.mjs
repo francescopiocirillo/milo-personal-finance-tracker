@@ -16,6 +16,8 @@ let page = 'overview';
 let period = '30';
 let payDay = defaultPayDay;
 let spendingCategory = '';
+let totalBalanceVisible = false;
+const visibleSavings = new Set();
 let autoCategorizeApplePay = false;
 let calendarDate = day();
 let filters = defaultFilters();
@@ -57,9 +59,10 @@ function render() {
     data.conflicts.length + (data.conflicts.length === 1 ? ' record has' : ' records have') +
     ' competing versions.</span>' + button('Review conflicts', 'conflicts', { type: 'quiet' }) + '</div>' : '';
   const shown = {
-    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory }), transactions: () => transactions(data, filters, renderResults()),
+    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleSavings }),
+    transactions: () => transactions(data, filters, renderResults()),
     calendar: () => calendarPage(data, calendarDate),
-    accounts: () => accountsPage(data), categories: () => categoriesPage(data),
+    accounts: () => accountsPage(data, visibleSavings), categories: () => categoriesPage(data),
     settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
       driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
       accounts: demo ? [] : activeIncluding('account'), autoCategorizeApplePay })
@@ -138,6 +141,8 @@ async function refresh(expected = personal(), { rerender = true } = {}) {
 async function selectWorkspace(sample) {
   await setMeta(db, 'sample', sample);
   demo = sample;
+  totalBalanceVisible = false;
+  visibleSavings.clear();
   spendingCategory = '';
   filters = defaultFilters();
   listPage = 0;
@@ -397,6 +402,13 @@ async function runSync(manual = false) {
 const actions = {
   'new-transaction': el => openTransaction('', 'expense', el.dataset.date),
   'new-account': () => openRecord('account', ''),
+  'toggle-balance': el => {
+    const { id } = el.dataset;
+    if (!id) totalBalanceVisible = !totalBalanceVisible;
+    else if (!visibleSavings.delete(id)) visibleSavings.add(id);
+    render();
+    main.querySelector('[data-action="toggle-balance"][data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+  },
   'new-category': () => openRecord('category', ''),
   'new-subcategory': el => openRecord('subcategory', '', { parent: el.dataset.id }),
   'edit-record': el => el.dataset.type === 'transaction' ? openTransaction(el.dataset.id) : openRecord(el.dataset.type, el.dataset.id),
@@ -679,7 +691,13 @@ window.addEventListener('appinstalled', () => {
 window.addEventListener('online', () => { if (data) { render(); scheduleSync(150); } });
 window.addEventListener('offline', () => { if (data) render(); });
 document.addEventListener('visibilitychange', () => {
-  if (data && document.visibilityState === 'visible') scheduleSync(150);
+  if (!data) return;
+  if (document.visibilityState === 'visible') scheduleSync(150);
+  else if (totalBalanceVisible || visibleSavings.size) {
+    totalBalanceVisible = false;
+    visibleSavings.clear();
+    if (page === 'overview' || page === 'accounts') render();
+  }
 });
 
 async function init() {

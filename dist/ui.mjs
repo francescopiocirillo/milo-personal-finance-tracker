@@ -39,7 +39,8 @@ const paths = {
   archive: '<path d="M5 8v12h14V8M3 4h18v4H3zm6 8h6"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
   alert: '<path d="M12 3 2.6 20h18.8L12 3Zm0 6v5m0 3h.01"/>',
-  eye: '<path d="M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'
+  eye: '<path d="M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+  eyeOff: '<path d="m3 3 18 18M10.7 5.6a9 9 0 0 1 1.3-.1c5.9 0 10 6.5 10 6.5a18 18 0 0 1-3.1 3.4M6.5 6.9A18.4 18.4 0 0 0 2 12s4.6 6.5 10 6.5a9.5 9.5 0 0 0 4.7-1.4m-6.5-6.9a2.5 2.5 0 0 0 3.6 3.6"/>'
 };
 export const icon = (name, size = 18) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] ?? paths.tag) + '</svg>';
 export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10 11h12c5 0 8 3.5 8 8v19H18c-4.5 0-8-3.5-8-8V11Z" fill="currentColor"/><path d="M38 12h-3v26h-2v3h5V12Z" fill="currentColor"/><path d="M15 19h8m-8 5h8" stroke="#dce8cb" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -98,9 +99,20 @@ export function pageHeading(title, caption, action = '') {
   return '<div class="page-heading"><div><h1>' + title + '</h1><p>' + caption + '</p></div>' + action + '</div>';
 }
 
-function metric(title, amount, iconName, color, caption, first = false) {
-  return '<article class="metric ' + (first ? 'metric-lead' : '') + '"><div class="metric-top"><h2>' + title + '</h2>' + badge(iconName, color, 'small') +
-    '</div><div class="metric-value">' + euros(amount) + '</div><p>' + caption + '</p></article>';
+function balanceAmount(amount, hidden) {
+  return hidden ? '<span aria-hidden="true">*****</span><span class="sr-only">Balance hidden</span>' : euros(amount);
+}
+
+function balanceToggle(label, visible, accountId = '') {
+  const action = (visible ? 'Hide ' : 'Show ') + label;
+  return '<button type="button" class="icon-button balance-toggle" data-action="toggle-balance" data-id="' + escape(accountId) +
+    '" aria-label="' + escape(action) + '" title="' + escape(action) + '">' + icon(visible ? 'eyeOff' : 'eye', 18) + '</button>';
+}
+
+function metric(title, amount, iconName, color, caption, { first = false, totalBalanceVisible = false } = {}) {
+  const indicator = first ? balanceToggle('total balance', totalBalanceVisible) : badge(iconName, color, 'small');
+  return '<article class="metric ' + (first ? 'metric-lead' : '') + '"><div class="metric-top"><h2>' + title + '</h2>' + indicator +
+    '</div><div class="metric-value">' + balanceAmount(amount, first && !totalBalanceVisible) + '</div><p>' + caption + '</p></article>';
 }
 
 function empty(symbol, title, caption, action = '') {
@@ -130,12 +142,14 @@ function chart(data, range) {
     bars + '</div></div></div>';
 }
 
-function accountRow(item, totals, large = false) {
-  const amount = totals.get(item.id);
-  return '<button type="button" data-action="' + (large ? 'edit-record' : 'account-history') + '" data-type="account" data-id="' + escape(item.id) +
-    '" class="account-row">' + badge(accountIcon(item.kind), item.color) + '<span class="entry-text"><strong>' +
-    escape(item.name) + '</strong><small>' + item.kind + (item.archived ? ' · Archived' : '') + '</small></span><strong class="account-amount">' +
-    euros(amount) + '</strong>' + (large ? icon('chevron', 16) : '') + '</button>';
+function accountRow(item, totals, { large = false, balanceVisible = false } = {}) {
+  const savings = item.kind === 'Savings';
+  const amount = balanceAmount(totals.get(item.id), savings && !balanceVisible);
+  return '<div class="account-row"><button type="button" data-action="' + (large ? 'edit-record' : 'account-history') +
+    '" data-type="account" data-id="' + escape(item.id) + '" class="account-entry">' + badge(accountIcon(item.kind), item.color) +
+    '<span class="entry-text"><strong>' + escape(item.name) + '</strong><small>' + item.kind + (item.archived ? ' · Archived' : '') +
+    '</small></span><strong class="account-amount">' + amount + '</strong>' + (large && !savings ? icon('chevron', 16) : '') + '</button>' +
+    (savings ? balanceToggle('balance for ' + item.name, balanceVisible, item.id) : '') + '</div>';
 }
 
 function entryCategory(entry, data) {
@@ -195,7 +209,7 @@ function spendingPanel(data, entries, total, selectedCategory) {
     }) + '</div></section>';
 }
 
-export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '' } = {}) {
+export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', totalBalanceVisible = false, visibleSavings } = {}) {
   const entries = orderedTransactions(data);
   const range = rangeFor(period, undefined, payDay);
   const scoped = inRange(entries, range);
@@ -209,7 +223,8 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
     Object.entries(overviewPeriods).map(([id, label]) => option(id, label, period)).join('') + '</select></label>' + payControl + '</div>';
   const caption = period === 'cycle' ? 'Since ' + shortDate(range.start) : overviewPeriods[period];
   return pageHeading('Overview', 'Balances across your accounts and activity for the selected period.', controls) +
-    '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger'), true) +
+    '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger'),
+      { first: true, totalBalanceVisible }) +
     metric('Income', income, 'up', 'green', caption) + metric('Expenses', expense, 'down', 'gold', caption) + '</div>' +
     '<section class="panel cashflow"><div class="panel-heading"><div><h2>Weekly cash flow</h2><p>' + shortDate(range.start) + ' – ' + displayDate(range.end) +
     '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
@@ -217,7 +232,7 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
       empty('list', 'No cash flow in this period', 'Income and expenses will appear here.')) + '</section>' +
     '<div class="overview-grid">' + spendingPanel(data, scoped, expense, selectedCategory) +
     '<section class="panel accounts-overview"><div class="panel-heading"><div><h2>Accounts</h2><p>Where your money lives</p></div>' + link('View all', 'accounts') + '</div>' +
-    (accounts.length ? '<div class="account-list">' + accounts.slice(0, 4).map(item => accountRow(item, totalByAccount)).join('') + '</div>' :
+    (accounts.length ? '<div class="account-list">' + accounts.slice(0, 4).map(item => accountRow(item, totalByAccount, { balanceVisible: visibleSavings?.has(item.id) })).join('') + '</div>' :
       empty('wallet', 'Set up your first account', 'Add a bank account, savings, or cash wallet.', button('Add account', 'new-account', { symbol: 'plus' }))) + '</section></div>' +
     '<section class="panel overview-transactions"><div class="panel-heading"><div><h2>Recent transactions</h2><p>Your latest activity across accounts</p></div>' + link('View all', 'transactions') +
     '</div>' + (entries.length ? transactionTable(entries.slice(0, 5), data) :
@@ -308,14 +323,14 @@ export function transactionResults(entries, data, page, filtered) {
     button('Next', 'page-next', { attrs: (current + 1) * limit >= total ? 'disabled' : '' }) + '</div></div>';
 }
 
-export function accountsPage(data) {
+export function accountsPage(data, visibleSavings) {
   const accounts = [...data.account.values()].sort((a, b) => a.name.localeCompare(b.name));
   const totalByAccount = balances(data);
   const group = (archived, title) => {
     const items = accounts.filter(account => account.archived === archived);
     return items.length ? '<section class="panel account-group"><div class="panel-heading"><div><h2>' + title + '</h2><p>' +
       (archived ? 'Balances still count toward your total.' : 'Balances include opening amounts and recorded movements.') +
-      '</p></div></div>' + items.map(account => accountRow(account, totalByAccount, true)).join('') + '</section>' : '';
+      '</p></div></div>' + items.map(account => accountRow(account, totalByAccount, { large: true, balanceVisible: visibleSavings?.has(account.id) })).join('') + '</section>' : '';
   };
   return pageHeading('Accounts', 'Track the balance of each bank account, card, or cash wallet.', button('Add account', 'new-account', { type: 'primary', symbol: 'plus' })) +
     (accounts.length ? group(false, 'Active accounts') + group(true, 'Archived accounts') :
