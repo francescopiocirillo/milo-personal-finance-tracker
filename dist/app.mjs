@@ -2,7 +2,7 @@ import { accountColors, accountTypes, backup, balances, centsFromInput, colors, 
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
-import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, calendarRoute, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -60,10 +60,23 @@ function driveLine() {
   return 'Sync off';
 }
 
+function workspaceChrome() {
+  const section = page === calendarRoute ? 'transactions' : page;
+  return chrome(section, demo, driveLine(), navigator.onLine, {
+    configured: Boolean(clientId), connected: Boolean(connected()), busy: syncBusy
+  });
+}
+
+function renderTopbar(html) {
+  const driveFocused = document.activeElement?.id === 'drive-shortcut';
+  $('#topbar').innerHTML = html;
+  if (driveFocused) $('#drive-shortcut')?.focus({ preventScroll: true });
+}
+
 function render() {
-  const view = chrome(page, demo, driveLine(), navigator.onLine);
+  const view = workspaceChrome();
   $('#sidebar').innerHTML = view.sidebar;
-  $('#topbar').innerHTML = view.top;
+  renderTopbar(view.top);
   $('#mobile-nav').innerHTML = view.mobile;
   const conflicts = data.conflicts.length ? '<div class="conflict-strip">' + icon('alert', 18) + '<span>' +
     data.conflicts.length + (data.conflicts.length === 1 ? ' record has' : ' records have') +
@@ -72,7 +85,7 @@ function render() {
   const shown = {
     overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleAccountBalances, portfolio, cryptoVisible }),
     transactions: () => transactions(data, filters, renderResults()),
-    calendar: () => calendarPage(data, calendarDate),
+    [calendarRoute]: () => calendarPage(data, calendarDate),
     crypto: () => cryptoPage(portfolio, data.account, cryptoVisible, {
       online: navigator.onLine, busy: Boolean(quoteRequest), error: quoteError
     }),
@@ -83,7 +96,7 @@ function render() {
   };
   main.innerHTML = view.demo + conflicts + shown[page]();
   main.removeAttribute('aria-busy');
-  document.title = labels[page] + ' · Milo';
+  document.title = (page === calendarRoute ? 'Transactions calendar' : labels[page]) + ' · Milo';
 }
 
 function shownEntries() {
@@ -113,15 +126,19 @@ function go(id) {
   } else location.hash = id;
 }
 
+const legacyRoutes = new Map([['investments', 'crypto'], ['calendar', calendarRoute]]);
+
 function route() {
-  if (location.hash === '#investments') history.replaceState(null, '', '#crypto');
-  const target = location.hash.slice(1);
-  if (target && !Object.hasOwn(labels, target)) return;
+  const fragment = location.hash.slice(1);
+  const target = legacyRoutes.get(fragment) ?? fragment;
+  if (target && target !== calendarRoute && !Object.hasOwn(labels, target)) return false;
+  if (target !== fragment) history.replaceState(null, '', '#' + target);
   page = target || 'overview';
   render();
   refreshPrices();
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  return true;
 }
 
 function selectCalendarDate(date, focus) {
@@ -545,7 +562,10 @@ async function connect() {
   catch (error) { driveError = error.message; }
   finally { syncBusy = false; }
   if (connected()) await runSync(true);
-  else render();
+  else {
+    render();
+    if (driveError && page !== 'settings') toast(driveError);
+  }
 }
 
 async function runSync(manual = false) {
@@ -554,6 +574,7 @@ async function runSync(manual = false) {
   driveError = '';
   const session = token;
   if (page === 'settings') render();
+  else renderTopbar(workspaceChrome().top);
   try {
     const result = await syncDrive(db, session.value, clientId);
     binding = result.binding;
@@ -726,7 +747,7 @@ const actions = {
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   const action = actions[target?.dataset.action];
-  if (!db || !action || target.disabled) return;
+  if (!db || !action || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
   event.preventDefault();
   Promise.resolve().then(() => action(target)).catch(report);
 });
@@ -966,10 +987,10 @@ async function init() {
   if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
   await refresh(personal(), { rerender: false });
   if (!demo && clientId) prepareIdentity();
-  if (location.hash && location.hash !== '#investments' && !Object.hasOwn(labels, location.hash.slice(1))) {
+  if (!route()) {
     render();
     refreshPrices();
-  } else route();
+  }
   quickAdd.innerHTML = icon('plus', 26);
   quickAdd.hidden = false;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

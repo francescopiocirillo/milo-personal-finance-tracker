@@ -35,7 +35,7 @@ Use the GitHub Pages origin shown above when you open Milo from this repository�
 3. Open Milo on the other device. Choose **Use my data** if the sample workspace appears. On iPhone, open Milo from its Home Screen icon first if that is how you plan to use it.
 4. Repeat the connection with the **same client ID and Google account**. Select **Sync now**, then check **Transactions** for your existing entries. This works from a supported browser or the installed web app on macOS, iPhone, Android, and Windows.
 
-Milo syncs while it is open, online, and authorized. When the session expires or the app is fully reopened, use **Connect Google Drive** to reconnect. If you prefer to move your data manually, use **Download JSON** on the first device and **Import JSON** on the second. [Google’s access token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model)
+Milo syncs while it is open, online, and authorized. Once you save the client ID, the Google Drive button next to the settings gear lets you reconnect after a restart or an expired session. When connected, the same button runs a sync on demand. If you prefer to move your data manually, use **Download JSON** on the first device and **Import JSON** on the second. [Google’s access token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model)
 
 ## If something goes wrong
 

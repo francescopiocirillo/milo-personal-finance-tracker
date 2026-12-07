@@ -46,8 +46,9 @@ const paths = {
 export const icon = (name, size = 18) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] ?? paths.tag) + '</svg>';
 export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10 11h12c5 0 8 3.5 8 8v19H18c-4.5 0-8-3.5-8-8V11Z" fill="currentColor"/><path d="M38 12h-3v26h-2v3h5V12Z" fill="currentColor"/><path d="M15 19h8m-8 5h8" stroke="#dce8cb" stroke-width="2" stroke-linecap="round"/></svg>';
 
-export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'], ['calendar', 'Calendar', 'calendar'],
+export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'],
   ['accounts', 'Accounts', 'wallet'], ['crypto', 'Crypto', 'coins'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
+export const calendarRoute = 'transactions/calendar';
 export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
 const workspacePages = pages.filter(([id]) => id !== 'settings');
 export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding' };
@@ -80,7 +81,16 @@ export function accountIcon(kind) {
   return ({ Checking: 'bank', Savings: 'safe', Cash: 'cash', Credit: 'card', Prepaid: 'card', Welfare: 'heart', [cryptoAccountType]: 'coins' })[kind] ?? 'wallet';
 }
 
-export function chrome(page, demo, driveLine, online) {
+function driveShortcut(online, { configured, connected, busy }) {
+  if (!configured) return '';
+  const label = !online ? 'Google Drive offline' : busy ? (connected ? 'Syncing Google Drive' : 'Connecting to Google Drive') :
+    connected ? 'Sync Google Drive now' : 'Connect Google Drive';
+  return '<button type="button" class="icon-button drive-shortcut' + (connected ? ' connected' : '') + '" id="drive-shortcut" ' +
+    'data-action="' + (connected ? 'sync' : 'connect') + '" aria-label="' + label + '" title="' + label + '"' +
+    (!online || busy ? ' aria-disabled="true"' : '') + '>' + icon(connected ? 'refresh' : 'cloud', 22) + '</button>';
+}
+
+export function chrome(page, demo, driveLine, online, drive = {}) {
   const compactLabels = { transactions: 'Activity' };
   const links = (mobile = false) => workspacePages.map(([id, label, name]) =>
     '<a href="#' + id + '" class="nav-link" ' + (id === page ? 'aria-current="page"' : '') + '>' +
@@ -92,8 +102,9 @@ export function chrome(page, demo, driveLine, online) {
       '<span class="drive-icon">' + icon('cloud', 19) + '</span><span><strong>Google Drive</strong><small>' + escape(driveLine) + '</small></span>' + icon('chevron', 14) +
       '</a><div class="local-status"><i></i>' + (online ? 'Stored on this device' : 'Offline · changes saved locally') + '</div></div>',
     top: '<div class="mobile-brand">' + brand + '</div><div class="breadcrumb">' + icon('grid', 15) + '<span>Workspace</span>' + icon('chevron', 13) +
-      '<strong>' + labels[page] + '</strong></div><a href="#settings" class="icon-button settings-link" aria-label="Settings" title="Settings"' +
-      (page === 'settings' ? ' aria-current="page"' : '') + '>' + icon('settings', 23) + '</a>',
+      '<strong>' + labels[page] + '</strong></div><div class="topbar-actions">' + (demo ? '' : driveShortcut(online, drive)) +
+      '<a href="#settings" class="icon-button settings-link" aria-label="Settings" title="Settings"' +
+      (page === 'settings' ? ' aria-current="page"' : '') + '>' + icon('settings', 23) + '</a></div>',
     mobile: links(true),
     demo: demo ? '<div class="demo-strip">' + icon('lab', 18) + '<span><strong>Sample data</strong><span>Explore Milo with an example workspace.</span></span>' + button('Use my data', 'personal', { type: 'demo-button' }) + '</div>' : ''
   };
@@ -319,6 +330,11 @@ export function cryptoPage(portfolio, accounts, visible, prices) {
     portfolio.positions.map(item => holdingCard(item, accounts, visible)).join('') + '</div>';
 }
 
+function transactionViewLink(label, route, symbol) {
+  return '<a href="#' + route + '" class="button secondary transaction-view-link" aria-label="' + label + '" title="' + label + '">' +
+    icon(symbol, 17) + '<span>' + label + '</span></a>';
+}
+
 function calendarAmount(kind, amount) {
   if (!amount) return '';
   const sign = kind === 'income' ? '+' : '−';
@@ -352,12 +368,13 @@ export function calendarPage(data, selectedDate, today = day()) {
   const add = selectedDate <= today ? button('Add transaction', 'new-transaction', {
     symbol: 'plus', attrs: 'data-date="' + selectedDate + '"'
   }) : '';
-  return pageHeading('Calendar', 'See income and expenses by day.') +
+  return pageHeading('Transactions', 'See income and expenses by day.') +
     '<section class="panel calendar-panel" aria-labelledby="calendar-month"><div class="panel-heading calendar-header"><h2 id="calendar-month">' + month +
     '</h2><div class="calendar-controls">' +
     button('Previous', 'calendar-month', { attrs: 'data-step="-1" aria-label="Previous month"' }) +
     button('Today', 'calendar-month', { attrs: 'data-step="0"' }) +
     button('Next', 'calendar-month', { attrs: 'data-step="1" aria-label="Next month"' }) +
+    transactionViewLink('List view', 'transactions', 'list') +
     '</div></div><div class="calendar-totals" aria-label="Month totals"><span>Income <strong class="income">' + euros(totals.income) +
     '</strong></span><span>Expenses <strong class="expense">' + euros(totals.expense) +
     '</strong></span></div><div class="calendar-weekdays" aria-hidden="true">' +
@@ -381,10 +398,11 @@ export function transactions(data, filters, results) {
   const categorySelect = '<label class="filter-field"><span>Category</span><select id="filter-category">' + option('', 'All categories', filters.category) +
     [...data.category.values()].map(item => option(item.id, item.name, filters.category)).join('') + '</select></label>';
   return pageHeading('Transactions', 'Find, review, and edit your financial activity.', button('Export CSV', 'csv', { symbol: 'download' })) +
-    '<section class="panel list-panel"><div class="list-controls"><div class="list-controls-top"><div class="tabs" aria-label="Transaction type">' +
+    '<section class="panel list-panel"><div class="list-controls"><div class="list-controls-top"><div class="list-view-controls"><div class="tabs" aria-label="Transaction type">' +
     [['', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([value, name]) =>
       button(name, 'filter-type', { type: 'tab', attrs: 'data-kind="' + value + '" aria-pressed="' + (value === filters.kind) + '"' })).join('') +
-    '</div>' + search + '</div><div class="filters">' + accountSelect + categorySelect +
+    '</div>' + transactionViewLink('Calendar', calendarRoute, 'calendar') + '</div>' +
+    search + '</div><div class="filters">' + accountSelect + categorySelect +
     '<label class="filter-field date-filter"><span>From</span><input id="filter-from" type="date" value="' + escape(filters.from) + '"></label>' +
     '<label class="filter-field date-filter"><span>To</span><input id="filter-to" type="date" value="' + escape(filters.to) + '"></label>' +
     '<div class="clear-filters">' + (Object.values(filters).some(Boolean) ? button('Clear filters', 'clear-filters', { type: 'quiet' }) : '') +

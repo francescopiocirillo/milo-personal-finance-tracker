@@ -92,6 +92,7 @@ svg { flex: 0 0 auto; vertical-align: middle; }
 }
 .breadcrumb { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .82rem; }
 .breadcrumb strong { color: var(--ink); font-weight: 600; }
+.topbar-actions { display: flex; align-items: center; gap: .25rem; }
 .mobile-brand, .mobile-nav { display: none; }
 main {
   max-width: 1500px; margin-inline: auto;
@@ -267,7 +268,9 @@ select {
 .transactions-table .entry-amount.transfer { color: #617273; }
 .icon-button { display: grid; place-items: center; border: 0; border-radius: 6px; min-width: 31px; min-height: 31px; padding: .3rem; background: transparent; color: #55665a; }
 .icon-button:hover { background: #edf0e7; color: var(--ink); }
-.settings-link { min-width: 44px; min-height: 44px; border-radius: 9px; }
+.settings-link, .drive-shortcut { min-width: 44px; min-height: 44px; border-radius: 9px; }
+.drive-shortcut.connected { color: var(--green); }
+.drive-shortcut[aria-disabled="true"] { opacity: .48; cursor: default; background: transparent; }
 .settings-link[aria-current="page"] { color: var(--green-dark); background: #e4ebd8; }
 .balance-toggle { flex: 0 0 auto; width: 38px; height: 38px; }
 .metric-lead .balance-toggle { background: #d2e0c3; color: var(--green-dark); }
@@ -278,7 +281,8 @@ select {
 .empty .button { margin-top: .2rem; }
 
 .list-controls { padding: .95rem 1.05rem; }
-.list-controls-top { display: flex; justify-content: space-between; gap: .8rem; }
+.list-controls-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; }
+.list-view-controls { display: flex; align-items: center; gap: .5rem; }
 .tabs { display: inline-flex; gap: .13rem; background: #f2f3eb; padding: .2rem; border-radius: 8px; }
 .tab { color: #506056; background: transparent; min-height: 32px; border: 1px solid transparent; font-size: .78rem; }
 .tab:hover { background: #e9eee2; }
@@ -434,7 +438,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 }
 @media (max-width: 565px) {
   .page-heading { gap: .5rem; margin: 1.1rem 0 1rem; }
-  .page-heading:has(.overview-controls) { flex-wrap: wrap; }
+  .page-heading:has(.overview-controls, [data-action="csv"]) { flex-wrap: wrap; }
   .page-heading p { font-size: .83rem; }
   .demo-strip > span > span { display: none; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .58rem; margin-bottom: .75rem; }
@@ -461,7 +465,10 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .panel-heading { padding-inline: .75rem; }
   .page-heading .button { max-width: max-content; }
   .list-controls { padding: .72rem .68rem; }
-  .list-controls-top { flex-wrap: wrap; gap: .42rem; }
+  .list-controls-top { gap: .42rem; }
+  .list-view-controls { gap: .38rem; }
+  .list-view-controls .tab { padding-inline: .25rem; font-size: .75rem; }
+  .list-view-controls .transaction-view-link { padding-inline: .5rem; }
   .search-control { max-width: none; }
   .filter-field { max-width: none; flex: 1 1 42%; }
   .category-grid { grid-template-columns: 1fr; }
@@ -526,6 +533,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .calendar-header h2 { font: 400 clamp(1.45rem, 3vw, 2rem)/1.15 var(--serif); letter-spacing: -.05em; }
 .calendar-controls { display: flex; flex-wrap: wrap; gap: .3rem; }
 .calendar-controls .button { min-height: 34px; font-size: .79rem; }
+.calendar-controls .transaction-view-link { margin-inline-start: .2rem; }
 .calendar-totals {
   display: flex; flex-wrap: wrap; gap: .44rem 1rem; padding: 0 1.1rem .9rem;
   color: var(--muted); font-size: .83rem;
@@ -574,6 +582,11 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .calendar-details .transactions-table th:last-child { width: 1.65rem; }
   .calendar-details .entry-amount { overflow: hidden; text-overflow: ellipsis; }
   .calendar-empty { padding-inline: .75rem; }
+}
+@media (max-width: 390px) {
+  .list-view-controls .tab { padding-inline: .2rem; font-size: .73rem; }
+  .transaction-view-link { min-width: 40px; padding-inline: .5rem; }
+  .transaction-view-link span { display: none; }
 }
 @media (max-width: 360px) {
   .mobile-nav { gap: .1rem; padding-inline: .3rem; }
