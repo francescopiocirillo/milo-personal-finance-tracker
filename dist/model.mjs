@@ -101,7 +101,13 @@ export function viewOf(operations) {
   // A record can have several active revisions when devices edit it independently.
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
+  const previousAccounts = new Map();
+  const newestFirst = (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id);
   for (const op of byId.values()) {
+    if (op.type === 'account' && op.value) {
+      const previous = previousAccounts.get(op.record);
+      if (!previous || newestFirst(op, previous) < 0) previousAccounts.set(op.record, op);
+    }
     for (const parentId of op.parents) {
       const parent = byId.get(parentId);
       if (parent?.type === op.type && parent.record === op.record) superseded.add(parentId);
@@ -114,12 +120,25 @@ export function viewOf(operations) {
     if (!heads.has(key)) heads.set(key, []);
     heads.get(key).push(op);
   }
-  const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(), conflicts: [], heads };
+  const accountReferences = new Set();
   for (const variants of heads.values()) {
-    // Display the same provisional version on each device while keeping every version for review.
-    variants.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+    for (const { type, value } of variants) {
+      if (!value || (type !== 'transaction' && type !== 'holding')) continue;
+      for (const id of [value.account, value.to, value.cryptoAccount]) if (id) accountReferences.add(id);
+    }
+  }
+  const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
+    conflicts: [], heads, accountReferences };
+  for (const variants of heads.values()) {
+    // Prefer a live account revision when any active movement or holding needs that account.
+    const needsAccount = variants[0].type === 'account' && accountReferences.has(variants[0].record);
+    variants.sort(needsAccount ? (a, b) => Number(Boolean(b.value)) - Number(Boolean(a.value)) || newestFirst(a, b) : newestFirst);
     const { type, record, value } = variants[0];
     if (value) result[type].set(record, { ...value, id: record });
+    else if (needsAccount && previousAccounts.has(record)) {
+      // An offline device can add a movement after another device deletes the account.
+      result.account.set(record, { ...previousAccounts.get(record).value, id: record, archived: true });
+    }
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
   return result;
@@ -282,7 +301,7 @@ function cleanOperation(op) {
     typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)) || new Date(op.at).toISOString() !== op.at) throw invalidFormat();
   const v = op.value;
   let value;
-  if (['transaction', 'holding'].includes(op.type) && v === null) value = null;
+  if (['account', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
   else if (op.type === 'transaction') {
     if (!kinds.includes(v.kind) || !validAmount(v.amount) || v.amount <= 0 || !identifier(v.account) || !validRef(v.to) ||

@@ -59,11 +59,11 @@ export async function migrateApplePayPreference(db) {
   const current = await read(db, 'personal');
   const eligible = new Set(current.filter(isApplePayCapture).map(op => op.id));
   const revisions = await applePayCategories(current, eligible);
-  await append(db, 'personal', [], [], { since: true, revisions, migrateTo: started });
+  await append(db, 'personal', [], [], { applePay: { since: true, revisions, migrateTo: started } });
   return typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
 }
 
-export function append(db, store, additions, files = [], applePay) {
+export function append(db, store, additions, files = [], { applePay, accountRemoval } = {}) {
   // Record downloaded batch IDs in the same transaction as their revisions so retries can recover safely.
   return new Promise((resolve, reject) => {
     const stores = [store];
@@ -78,6 +78,17 @@ export function append(db, store, additions, files = [], applePay) {
     function commit(preference) {
       try {
         const current = request.result;
+        if (accountRemoval) {
+          const { id, base } = accountRemoval;
+          const view = viewOf([...base, ...current]);
+          if (view.accountReferences.has(id)) throw new Error('This account has transactions or linked holdings. Archive it to keep its history.');
+          if (!view.account.has(id)) throw new Error('This account was already deleted.');
+          const active = view.heads.get('account:' + id) ?? [];
+          const confirmed = additions[0].parents;
+          if (active.length !== confirmed.length || active.some(op => !confirmed.includes(op.id))) {
+            throw new Error('This account changed while the confirmation was open. Reopen it and try again.');
+          }
+        }
         inserted = reconcile(current, additions);
         if (applePay && preference === applePay.since) {
           const loaded = [...current, ...inserted];

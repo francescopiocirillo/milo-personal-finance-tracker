@@ -174,7 +174,8 @@ async function selectWorkspace(sample) {
 
 async function save(type, id, value, parents, message) {
   const store = personal();
-  await append(db, store, [operation(type, id, value, parents)]);
+  const options = type === 'account' && value === null ? { accountRemoval: { id, base: demoPrefix() } } : undefined;
+  await append(db, store, [operation(type, id, value, parents)], [], options);
   await refresh(store);
   channel?.postMessage({ store });
   if (store === 'personal' && connected()) scheduleSync();
@@ -412,6 +413,11 @@ function openRecord(type, id, context = {}) {
   const colorField = type === 'subcategory' ? '' : '<label class="wide">Color<select name="color">' +
     palette.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
   const remove = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-record', { type: 'quiet', symbol: 'archive' }) : '';
+  const hasAccountHistory = type === 'account' && data.accountReferences.has(id);
+  const deleting = record && type === 'account' && !hasAccountHistory ?
+    button('Delete account', 'delete-account', { type: 'danger-quiet', symbol: 'trash' }) : '';
+  const archiveHelp = record && hasAccountHistory ?
+    '<p class="help-wide">Accounts with transactions or linked holdings can be archived to keep their history.</p>' : '';
   const activity = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
   const holding = record && isCrypto && !record.archived ? button('Add holding', 'add-account-holding', {
     type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"'
@@ -420,7 +426,7 @@ function openRecord(type, id, context = {}) {
     type === 'subcategory' ? 'Under ' + (data.category.get(fields.category)?.name ?? 'an expense category') : 'Create a group for related expenses.';
   modalShell((record ? 'Edit ' : 'Add ') + title.toLowerCase(), caption, '<form id="record-form"><div class="form-grid"><label class="wide">Name<input required name="name" maxlength="70" value="' +
     escape(fields.name) + '" placeholder="' + (type === 'account' ? 'e.g. Everyday Checking' : type === 'category' ? 'e.g. Travel' : 'e.g. Hotels') + '"></label>' +
-    form + colorField + '</div>' + formActions(record ? 'Save changes' : 'Add ' + title.toLowerCase(), remove + activity + holding) + '</form>', type === 'account' ? accountIcon(fields.kind) : 'tag');
+    form + colorField + archiveHelp + '</div>' + formActions(record ? 'Save changes' : 'Add ' + title.toLowerCase(), remove + activity + holding + deleting) + '</form>', type === 'account' ? accountIcon(fields.kind) : 'tag');
 }
 
 function confirmDialog(title, caption, submit, onConfirm, symbol = 'alert') {
@@ -457,9 +463,9 @@ function openConflicts() {
   modal = { kind: 'conflicts', conflicts };
   const captions = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
   modalShell('Review conflicting edits', 'Choose the version to keep. Until then, Milo displays one provisional version.',
-    '<div class="conflict-list">' + conflicts.map(({ type, variants }, group) => '<section><h3>' + titleFor[type] + '</h3>' +
+    '<div class="conflict-list">' + conflicts.map(({ type, record, variants }, group) => '<section><h3>' + titleFor[type] + '</h3>' +
       variants.map((variant, index) => '<div class="variant"><div><strong>' + escape(variant.value?.title ?? variant.value?.name ?? 'Deleted record') +
-        '</strong><p>' + escape(conflictDetail(variant)) + '</p><small>' + captions.format(new Date(variant.at)) + (index === 0 ? ' · Currently displayed' : '') +
+        '</strong><p>' + escape(conflictDetail(variant)) + '</p><small>' + captions.format(new Date(variant.at)) + (index === 0 && (variant.value || !data[type].has(record)) ? ' · Currently displayed' : '') +
         '</small></div>' + button('Keep', 'keep-version', { attrs: 'data-group="' + group + '" data-index="' + index + '"' }) + '</div>').join('') +
       '</section>').join('') + '</div>' + fieldsError(), 'alert');
 }
@@ -653,6 +659,11 @@ const actions = {
     const { id, parents } = modal;
     confirmDialog('Delete transaction?', 'This removes the movement from your balances and transaction list.', 'Delete transaction',
       () => save('transaction', id, null, parents, 'Transaction deleted.'), 'trash');
+  },
+  'delete-account': () => {
+    const { id, record, parents } = modal;
+    confirmDialog('Delete account?', 'Remove “' + record.name + '” and its balance from your ledger.', 'Delete account',
+      () => save('account', id, null, parents, 'Account deleted.'), 'trash');
   },
   'archive-record': () => {
     const { type, id, record, parents } = modal;

@@ -85,7 +85,7 @@ async function request(url, token, options = {}) {
 
 async function remoteFiles(token) {
   const params = new URLSearchParams({
-    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-' or name contains 'milo-crypto-')",
+    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-' or name contains 'milo-crypto-' or name contains 'milo-account-deletions-')",
     fields: 'nextPageToken,incompleteSearch,files(id)', pageSize: '1000'
   });
   const result = [];
@@ -100,6 +100,7 @@ async function remoteFiles(token) {
 
 function batchPrefix(op) {
   // Earlier versions can keep reading the parts of the journal they support.
+  if (op.type === 'account' && op.value === null) return 'milo-account-deletions-';
   if ((op.type === 'account' && op.value.kind === cryptoAccountType) ||
     (op.type === 'holding' && op.value?.cryptoAccount)) return 'milo-crypto-';
   if (op.type === 'holding') return 'milo-holdings-';
@@ -157,7 +158,7 @@ export async function syncDrive(db, token, clientId, fetchFiles = remoteFiles, s
       const additions = fresh.flatMap(batch => batch.operations);
       const files = fresh.map(batch => batch.file);
       const applePay = await planApplePayCategories(db, additions);
-      await append(db, 'personal', additions, files, applePay);
+      await append(db, 'personal', additions, files, { applePay });
     }
   }
   // Re-read the journal after downloading so this sync can also pick up edits made while it was running.
