@@ -36,6 +36,15 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 - **Calendar** shows daily income and expense totals in a monthly view. Select a day to see its transactions or add one with the date already filled in.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, and welfare accounts. Set an opening balance, including a negative one, and archive accounts while keeping their history.
 - **Categories** groups expenses into editable categories and subcategories.
+- **Investments** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
+
+## Track crypto
+
+1. Open **Investments → Add holding**. Search for Bitcoin, Ethereum, or any crypto in Kraken’s EUR catalog.
+2. Enter the exact **Quantity** shown by your broker or wallet. Optionally enter the **Total purchase cost** for the quantity you hold to see its estimated unrealized gain or loss.
+3. If you already include that holding in one of Milo’s account balances, select the **Linked account** and enter the euro amount already included. Overview deducts that amount up to the account’s available balance before adding the crypto market value. Leave the account blank if the holding is tracked only in Investments.
+
+Milo checks prices while Overview or Investments is open and online. While offline, it uses the last available prices and shows when it fetched them. Kraken receives the requested market pairs. Quantities, costs, and account details stay in Milo’s ledger and are included in JSON backups and optional Google Drive sync. [Kraken’s public market data](https://docs.kraken.com/api-reference/market-data/get-ticker-information)
 
 ## Run it locally
 
@@ -67,12 +76,14 @@ Milo saves your records in IndexedDB in the browser. The following actions are a
 | Action | When I use it |
 | --- | --- |
 | **Export CSV** | To review transactions in Excel, Numbers, or a text editor. |
-| **Download JSON** | To keep a complete backup of my accounts, balances, categories, transactions, notes, and revision history. |
+| **Download JSON** | To keep a complete backup of my accounts, balances, categories, transactions, notes, crypto holdings, and revision history. |
 | **Import JSON** | To restore a backup or move my records to another copy of the app. Imports merge revisions, so importing the same file twice keeps a single copy of each entry. |
 
 Each browser origin has its own ledger storage. GitHub Pages projects under the same hostname share an origin. [Browser storage and origins](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#cross-origin_data_storage_access)
 
 The JSON backup is plain text, stores amounts in cents, and can include revisions of deleted entries. Transfers change the two account balances without affecting income or expense totals. Archived accounts still contribute to the total balance.
+
+To restore a backup with crypto holdings, use a version of Milo that includes Investments.
 
 ## Optional Google Drive sync
 
@@ -92,6 +103,7 @@ Milo is written in HTML, CSS, and JavaScript with native ES modules. A static ho
 | --- | --- |
 | [`dist/app.mjs`](./dist/app.mjs) and [`dist/ui.mjs`](./dist/ui.mjs) | Screens, forms, and interactions. |
 | [`dist/model.mjs`](./dist/model.mjs) | Data model, balances, revisions, and exports. |
+| [`dist/investments.mjs`](./dist/investments.mjs) | Public crypto quotes and portfolio valuation. |
 | [`dist/store.mjs`](./dist/store.mjs) | Local storage and atomic writes with IndexedDB. |
 | [`dist/drive.mjs`](./dist/drive.mjs) | Google authorization and synchronization. |
 | [`dist/sw.js`](./dist/sw.js) and [`dist/manifest.webmanifest`](./dist/manifest.webmanifest) | Offline caching and PWA installation. |

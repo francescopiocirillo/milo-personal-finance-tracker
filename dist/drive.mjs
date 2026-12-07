@@ -84,7 +84,7 @@ async function request(url, token, options = {}) {
 
 async function remoteFiles(token) {
   const params = new URLSearchParams({
-    spaces: 'appDataFolder', q: "trashed = false and name contains 'ledger-changes-'",
+    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-')",
     fields: 'nextPageToken,incompleteSearch,files(id)', pageSize: '1000'
   });
   const result = [];
@@ -100,7 +100,9 @@ async function remoteFiles(token) {
 async function createBatch(operations, token) {
   // Each upload creates a new file, so an upload from one device cannot replace another device's changes.
   const boundary = 'ledger_' + crypto.randomUUID();
-  const name = 'ledger-changes-' + crypto.randomUUID() + '.json';
+  // Older versions only list ledger-changes files and can still sync their transactions.
+  const prefix = operations[0].type === 'holding' ? 'milo-holdings-' : 'ledger-changes-';
+  const name = prefix + crypto.randomUUID() + '.json';
   const metadata = { name, parents: ['appDataFolder'], mimeType: 'application/json' };
   const doc = { format: 'ledger-changes', version, operations };
   const body = [
@@ -153,9 +155,12 @@ export async function syncDrive(db, token, clientId, fetchFiles = remoteFiles, s
   }
   // Re-read the journal after downloading so this sync can also pick up edits made while it was running.
   const pending = (await read(db, 'personal')).filter(op => !known.has(op.id));
-  for (let cursor = 0; cursor < pending.length; cursor += 160) {
-    const file = await sendBatch(pending.slice(cursor, cursor + 160), token);
-    await append(db, 'personal', [], [file]);
+  const batches = [pending.filter(op => op.type !== 'holding'), pending.filter(op => op.type === 'holding')];
+  for (const batch of batches) {
+    for (let cursor = 0; cursor < batch.length; cursor += 160) {
+      const file = await sendBatch(batch.slice(cursor, cursor + 160), token);
+      await append(db, 'personal', [], [file]);
+    }
   }
   const at = new Date().toISOString();
   await setMeta(db, 'lastSync', at);

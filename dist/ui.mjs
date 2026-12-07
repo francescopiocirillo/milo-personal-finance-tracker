@@ -1,3 +1,4 @@
+import { quoteLifetime } from './investments.mjs';
 import { asDate, balances, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -46,9 +47,9 @@ export const icon = (name, size = 18) => '<svg width="' + size + '" height="' + 
 export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M10 11h12c5 0 8 3.5 8 8v19H18c-4.5 0-8-3.5-8-8V11Z" fill="currentColor"/><path d="M38 12h-3v26h-2v3h5V12Z" fill="currentColor"/><path d="M15 19h8m-8 5h8" stroke="#dce8cb" stroke-width="2" stroke-linecap="round"/></svg>';
 
 export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'], ['calendar', 'Calendar', 'calendar'],
-  ['accounts', 'Accounts', 'wallet'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
+  ['accounts', 'Accounts', 'wallet'], ['investments', 'Investments', 'coins'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
 export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
-export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction' };
+export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding' };
 export const kindNames = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const ordinal = new Intl.PluralRules('en', { type: 'ordinal' });
 const ordinals = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
@@ -79,9 +80,10 @@ export function accountIcon(kind) {
 }
 
 export function chrome(page, demo, driveLine, online) {
+  const compactLabels = { transactions: 'Activity', investments: 'Invest' };
   const links = (items, mobile = false) => items.map(([id, label, name]) =>
     '<a href="#' + id + '" class="nav-link" ' + (id === page ? 'aria-current="page"' : '') + '>' +
-    icon(name) + '<span>' + (mobile && id === 'transactions' ? 'Activity' : label) + '</span></a>').join('');
+    icon(name) + '<span>' + (mobile ? compactLabels[id] ?? label : label) + '</span></a>').join('');
   const brand = '<a class="brand" href="#overview"><span class="brand-mark">' + emblem + '</span><span class="brand-name">Milo<small>Personal finance</small></span></a>';
   return {
     sidebar: brand + '<nav class="side-nav" aria-label="Pages"><p class="side-label">Workspace</p>' + links(pages.slice(0, -1)) +
@@ -100,12 +102,12 @@ export function pageHeading(title, caption, action = '') {
 }
 
 function balanceAmount(amount, hidden) {
-  return hidden ? '<span aria-hidden="true">*****</span><span class="sr-only">Balance hidden</span>' : euros(amount);
+  return hidden ? '<span aria-hidden="true">*****</span><span class="sr-only">Balance hidden</span>' : amount === null ? '—' : euros(amount);
 }
 
-function balanceToggle(label, visible, accountId = '') {
+function balanceToggle(label, visible, accountId = '', handler = 'toggle-balance') {
   const action = (visible ? 'Hide ' : 'Show ') + label;
-  return '<button type="button" class="icon-button balance-toggle" data-action="toggle-balance" data-id="' + escape(accountId) +
+  return '<button type="button" class="icon-button balance-toggle" data-action="' + handler + '" data-id="' + escape(accountId) +
     '" aria-label="' + escape(action) + '" title="' + escape(action) + '">' + icon(visible ? 'eyeOff' : 'eye', 18) + '</button>';
 }
 
@@ -209,23 +211,28 @@ function spendingPanel(data, entries, total, selectedCategory) {
     }) + '</div></section>';
 }
 
-export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', totalBalanceVisible = false, visibleSavings } = {}) {
+export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', totalBalanceVisible = false, visibleSavings, portfolio, investmentVisible = false } = {}) {
   const entries = orderedTransactions(data);
   const range = rangeFor(period, undefined, payDay);
   const scoped = inRange(entries, range);
   const { income, expense } = flow(scoped);
   const totalByAccount = balances(data);
   const accounts = [...data.account.values()].sort((a, b) => a.archived - b.archived || totalByAccount.get(b.id) - totalByAccount.get(a.id));
-  const total = [...totalByAccount.values()].reduce((sum, num) => sum + num, 0);
+  const hasHoldings = Boolean(portfolio?.positions.length);
+  const total = hasHoldings && portfolio.value === null ? null : portfolio ? portfolio.cash + portfolio.value :
+    [...totalByAccount.values()].reduce((sum, num) => sum + num, 0);
+  const balanceCaption = hasHoldings ? total === null ? 'Waiting for crypto prices' : 'Account balances and crypto' :
+    accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger');
   const payControl = period === 'cycle' ? '<label class="cycle-control"><span>Starts on</span><select id="pay-day" aria-label="Pay cycle start day">' +
     Array.from({ length: 31 }, (_, i) => i + 1).map(value => option(value, value + ordinals[ordinal.select(value)], payDay)).join('') + '</select></label>' : '';
   const controls = '<div class="overview-controls"><label class="period-control">' + icon('calendar', 17) + '<span class="sr-only">Overview period</span><select id="overview-period">' +
     Object.entries(overviewPeriods).map(([id, label]) => option(id, label, period)).join('') + '</select></label>' + payControl + '</div>';
   const caption = period === 'cycle' ? 'Since ' + shortDate(range.start) : overviewPeriods[period];
   return pageHeading('Overview', 'Balances across your accounts and activity for the selected period.', controls) +
-    '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger'),
+    '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', balanceCaption,
       { first: true, totalBalanceVisible }) +
     metric('Income', income, 'up', 'green', caption) + metric('Expenses', expense, 'down', 'gold', caption) + '</div>' +
+    (hasHoldings ? investmentOverview(portfolio, totalBalanceVisible, investmentVisible) : '') +
     '<section class="panel cashflow"><div class="panel-heading"><div><h2>Weekly cash flow</h2><p>' + shortDate(range.start) + ' – ' + displayDate(range.end) +
     '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
     (income || expense ? chart(scoped, range) + '<p class="chart-note">Weeks run Monday to Sunday. The first and last week include only dates in the selected period.</p>' :
@@ -237,6 +244,65 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
     '<section class="panel overview-transactions"><div class="panel-heading"><div><h2>Recent transactions</h2><p>Your latest activity across accounts</p></div>' + link('View all', 'transactions') +
     '</div>' + (entries.length ? transactionTable(entries.slice(0, 5), data) :
     empty('list', 'No transactions yet', 'Add your first income, expense, or transfer.', button('New transaction', 'new-transaction', { symbol: 'plus' }))) + '</section>';
+}
+
+function investmentOverview(portfolio, cashVisible, investmentVisible) {
+  return '<section class="panel portfolio-overview"><div class="portfolio-split">' +
+    '<div><span>Account balances' + (portfolio.deducted ? ' after linked amounts' : '') + '</span><strong>' +
+    balanceAmount(portfolio.cash, !cashVisible) + '</strong></div>' +
+    '<div><span>Crypto value</span><strong>' + balanceAmount(portfolio.value, !investmentVisible) + '</strong>' +
+    (portfolio.lastChecked ? '<small>Last checked ' + quoteTime.format(Date.parse(portfolio.lastChecked)) + '</small>' : '') + '</div>' +
+    '</div><div class="portfolio-tools">' + balanceToggle('crypto amounts', investmentVisible, '', 'toggle-crypto') +
+    link('View investments', 'investments') + '</div></section>';
+}
+
+const quoteTime = new Intl.DateTimeFormat('en-IE', { dateStyle: 'medium', timeStyle: 'short' });
+
+function priceStatus(portfolio, { online, busy, error }) {
+  const { lastChecked, positions } = portfolio;
+  const time = lastChecked ? ' Last checked ' + quoteTime.format(Date.parse(lastChecked)) + '.' : '';
+  if (!online) return (lastChecked ? 'Offline. Showing saved prices.' : 'Go online to load prices.') + time;
+  if (busy) return 'Checking prices on Kraken…' + time;
+  if (error) return error + time;
+  if (!lastChecked) return 'Waiting for prices from Kraken.';
+  if (positions.some(item => !item.quote)) return 'Some prices are unavailable.' + time;
+  if (Date.now() - Date.parse(lastChecked) >= quoteLifetime) return 'Showing saved prices.' + time;
+  return 'Prices from Kraken.' + time;
+}
+
+function holdingCard(item, accounts, visible) {
+  const { id, name, pair, quantity, cost, quote, value, gain, account } = item;
+  const symbol = pair.split('/')[0];
+  const concealed = '<span aria-hidden="true">*****</span><span class="sr-only">Amount hidden</span>';
+  const unitPrice = quote?.price.includes('.') ? quote.price.replace(/0+$/, '').replace(/\.$/, '') : quote?.price;
+  const fields = [
+    ['Quantity', visible ? escape(quantity + ' ' + symbol) : concealed],
+    ['Market price', unitPrice ? '€' + escape(unitPrice) : '—'],
+    ['Cost', balanceAmount(cost, !visible)],
+    ['Unrealized gain / loss', visible && gain > 0 ? '+' + euros(gain) : balanceAmount(gain, !visible)]
+  ];
+  return '<article class="panel holding-card"><div class="holding-head"><div class="holding-title">' + badge('coins', 'green') +
+    '<div><h3>' + escape(name) + '</h3><span>' + escape(pair) + '</span></div></div>' +
+    button('Edit', 'edit-holding', { type: 'quiet', attrs: 'data-id="' + escape(id) + '" aria-label="Edit ' + escape(name) + ' holding"' }) +
+    '</div><strong class="holding-value">' + balanceAmount(value, !visible) + '</strong><dl class="holding-details">' +
+    fields.map(([label, amount]) => '<div><dt>' + label + '</dt><dd>' + amount + '</dd></div>').join('') + '</dl>' +
+    (account ? '<p class="holding-link">' + icon('wallet', 14) + escape(accounts.get(account)?.name ?? 'Linked account unavailable') + '</p>' : '') + '</article>';
+}
+
+export function investmentsPage(portfolio, accounts, visible, prices) {
+  const add = button('Add holding', 'add-holding', { type: 'primary', symbol: 'plus' });
+  const heading = pageHeading('Investments', 'Track your crypto holdings and see what they are worth in euros.', portfolio.positions.length ? add : '');
+  if (!portfolio.positions.length) return heading + '<section class="panel">' +
+    empty('coins', 'No holdings yet', 'Add Bitcoin, Ethereum, or another crypto with a EUR market on Kraken.', add) + '</section>';
+  const refresh = button('Refresh prices', 'crypto-refresh', {
+    symbol: 'refresh', attrs: !prices.online ? 'disabled' : prices.busy ? 'aria-disabled="true"' : ''
+  });
+  return heading + '<section class="panel investment-summary"><div class="panel-heading"><div><h2>Portfolio value</h2>' +
+    '<p role="status">' + escape(priceStatus(portfolio, prices)) + '</p></div><div class="portfolio-tools">' +
+    balanceToggle('crypto amounts', visible, '', 'toggle-crypto') + refresh +
+    '</div></div><div class="investment-total">' + balanceAmount(portfolio.value, !visible) + '</div></section>' +
+    '<div class="holding-grid" aria-label="Crypto holdings">' +
+    portfolio.positions.map(item => holdingCard(item, accounts, visible)).join('') + '</div>';
 }
 
 function calendarAmount(kind, amount) {

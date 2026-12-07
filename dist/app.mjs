@@ -1,7 +1,8 @@
-import { accountColors, accountTypes, backup, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
+import { accountColors, accountTypes, backup, balances, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
+import { catalogLifetime, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
-import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, categoriesPage, chrome, displayDate, escape, icon, investmentsPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -17,6 +18,14 @@ let period = '30';
 let payDay = defaultPayDay;
 let spendingCategory = '';
 let totalBalanceVisible = false;
+let investmentVisible = false;
+let cryptoCatalog;
+let catalogRequest;
+let catalogError = '';
+let cryptoQuotes = {};
+let quoteRequest;
+let quoteError = '';
+const quoteAttempts = new Map();
 const visibleSavings = new Set();
 let autoCategorizeApplePay = false;
 let calendarDate = day();
@@ -58,10 +67,14 @@ function render() {
   const conflicts = data.conflicts.length ? '<div class="conflict-strip">' + icon('alert', 18) + '<span>' +
     data.conflicts.length + (data.conflicts.length === 1 ? ' record has' : ' records have') +
     ' competing versions.</span>' + button('Review conflicts', 'conflicts', { type: 'quiet' }) + '</div>' : '';
+  const portfolio = pricePage() ? portfolioOf(data.holding, balances(data), cryptoQuotes) : null;
   const shown = {
-    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleSavings }),
+    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleSavings, portfolio, investmentVisible }),
     transactions: () => transactions(data, filters, renderResults()),
     calendar: () => calendarPage(data, calendarDate),
+    investments: () => investmentsPage(portfolio, data.account, investmentVisible, {
+      online: navigator.onLine, busy: Boolean(quoteRequest), error: quoteError
+    }),
     accounts: () => accountsPage(data, visibleSavings), categories: () => categoriesPage(data),
     settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
       driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
@@ -95,6 +108,7 @@ function go(id) {
   if (location.hash === '#' + id) {
     page = id;
     render();
+    refreshPrices();
   } else location.hash = id;
 }
 
@@ -103,6 +117,7 @@ function route() {
   if (target && !Object.hasOwn(labels, target)) return;
   page = target || 'overview';
   render();
+  refreshPrices();
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -135,13 +150,16 @@ async function refresh(expected = personal(), { rerender = true } = {}) {
   if (expected !== personal() || generation !== workspaceChange) return;
   operations = result;
   data = viewOf([...demoPrefix(), ...operations]);
-  if (rerender) render();
+  if (rerender) {
+    render();
+    refreshPrices();
+  }
 }
 
 async function selectWorkspace(sample) {
   await setMeta(db, 'sample', sample);
   demo = sample;
-  totalBalanceVisible = false;
+  totalBalanceVisible = investmentVisible = false;
   visibleSavings.clear();
   spendingCategory = '';
   filters = defaultFilters();
@@ -195,6 +213,111 @@ function currencyInput(name, value, required = true) {
 
 function activeIncluding(type, selected) {
   return [...data[type].values()].filter(item => !item.archived || item.id === selected).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const pricePage = () => page === 'investments' || page === 'overview';
+
+function renderPrices() {
+  if (!pricePage()) return;
+  const action = document.activeElement?.dataset.action;
+  render();
+  if (action === 'crypto-refresh' || action === 'toggle-crypto') {
+    main.querySelector('[data-action="' + action + '"]')?.focus({ preventScroll: true });
+  }
+}
+
+function refreshPrices(force = false) {
+  if (!data || !pricePage() || !navigator.onLine || quoteRequest || (!force && document.hidden)) return;
+  const now = Date.now();
+  const pairs = [...new Set([...data.holding.values()].map(item => item.pair))].filter(pair =>
+    force || (now - (quoteAttempts.get(pair) ?? 0) >= quoteLifetime &&
+      now - (Date.parse(cryptoQuotes[pair]?.at) || 0) >= quoteLifetime));
+  if (!pairs.length) return;
+  pairs.forEach(pair => quoteAttempts.set(pair, now));
+  quoteError = '';
+  quoteRequest = loadCryptoQuotes(pairs);
+  if (page === 'investments') renderPrices();
+  quoteRequest.then(quotes => {
+    cryptoQuotes = { ...cryptoQuotes, ...quotes };
+    if (pairs.some(pair => !quotes[pair])) quoteError = 'Some prices could not be refreshed.';
+    return setMeta(db, 'cryptoQuotes', cryptoQuotes);
+  }, () => {
+    quoteError = 'Kraken prices could not be refreshed.';
+  }).catch(report).finally(() => {
+    quoteRequest = undefined;
+    renderPrices();
+    refreshPrices();
+  });
+}
+
+function updateCryptoSearch() {
+  const results = $('#crypto-results');
+  if (!results) return;
+  if (!cryptoCatalog) {
+    results.innerHTML = catalogRequest ? '<p role="status">Loading EUR markets…</p>' :
+      '<p role="status">' + escape(catalogError) + '</p>' + button('Retry search', 'retry-catalog', { type: 'quiet' });
+    return;
+  }
+  const query = $('#crypto-search').value.trim().toLowerCase();
+  const matches = cryptoCatalog.pairs.filter(({ pair, name }) =>
+    pair.toLowerCase().includes(query) || name.toLowerCase().includes(query)).slice(0, 8);
+  results.innerHTML = matches.length ? matches.map(({ pair, name }) =>
+    '<button type="button" class="crypto-choice" data-action="pick-crypto" data-pair="' + escape(pair) +
+    '" aria-pressed="' + (modal.asset?.pair === pair) + '"><strong>' + escape(name) + '</strong><span>' +
+    escape(pair) + '</span></button>').join('') : '<p role="status">No matching EUR markets.</p>';
+}
+
+async function prepareCatalog(force = false) {
+  if (!navigator.onLine || catalogRequest || (!force && cryptoCatalog && Date.now() - cryptoCatalog.at < catalogLifetime)) {
+    if (!navigator.onLine) catalogError = 'Go online to load the crypto catalog.';
+    updateCryptoSearch();
+    return;
+  }
+  catalogError = '';
+  catalogRequest = loadCryptoCatalog();
+  updateCryptoSearch();
+  try {
+    cryptoCatalog = { pairs: await catalogRequest, at: Date.now() };
+    await setMeta(db, 'cryptoCatalog', cryptoCatalog);
+  } catch {
+    catalogError = 'Kraken markets could not be loaded.';
+  } finally {
+    catalogRequest = undefined;
+    updateCryptoSearch();
+  }
+}
+
+function openHolding(id = '') {
+  const parents = recordsOf('holding', id);
+  if (parents.length > 1) { openConflicts(); return; }
+  const record = data.holding.get(id);
+  if (id && !record) return;
+  modal = { kind: 'holding', id, parents, asset: record };
+  const linked = record?.account ?? '';
+  const accounts = activeIncluding('account', linked);
+  const linkedMissing = linked && !accounts.some(item => item.id === linked);
+  const accountOptions = option('', 'None', linked) + accounts.map(item => option(item.id, item.name, linked)).join('') +
+    (linkedMissing ? option(linked, 'Previously linked account', linked) : '');
+  const asset = record ? '<p class="selected-crypto"><strong>' + escape(record.name) + '</strong> <span>' + escape(record.pair) + '</span></p>' :
+    '<label class="wide"><span>Find a cryptocurrency</span><input id="crypto-search" type="search" placeholder="Search Bitcoin, ETH, or a symbol" autocomplete="off"></label>' +
+    '<p class="selected-crypto" id="selected-crypto" role="status" hidden></p><div id="crypto-results" class="crypto-results" aria-label="EUR markets"></div>';
+  const accountFields = accounts.length || linked ? '<label><span>Linked account <small>optional</small></span><select name="linkedAccount">' +
+    accountOptions + '</select></label><div id="crypto-book-fields"' + (linked ? '' : ' hidden') + '>' +
+    '<label><span>Already included in that account</span>' + currencyInput('bookValue', amountValue(record?.bookValue), false) +
+    '<small>Milo deducts this amount from the account balance in Overview before adding the crypto value.</small></label></div>' : '';
+  modalShell(record ? 'Edit holding' : 'Add holding', 'Enter the quantity you own. Milo fetches the market price in euros.',
+    '<form id="holding-form"><div class="form-grid">' + asset +
+    '<label><span>Quantity</span><input id="crypto-quantity" name="quantity" inputmode="decimal" maxlength="58" autocomplete="off" placeholder="0.0000" required value="' +
+    escape(record?.quantity ?? '') + '"></label>' +
+    '<label><span>Total purchase cost <small>optional</small></span>' + currencyInput('cost', amountValue(record?.cost ?? undefined), false) +
+    '<small>Enter what you paid for the quantity you still hold.</small></label>' + accountFields +
+    (linkedMissing ? '<p class="selected-crypto">The previously linked account is unavailable on this device.</p>' : '') + '</div>' +
+    formActions(record ? 'Save changes' : 'Add holding', record ?
+      button('Delete', 'delete-holding', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'coins');
+  if (!record) {
+    $('#crypto-search').focus();
+    prepareCatalog();
+  }
 }
 
 function openTransaction(id, kind = 'expense', date = day()) {
@@ -280,6 +403,9 @@ function conflictDetail(variant) {
     const sub = data.subcategory.get(value.subcategory)?.name;
     return [kindNames[value.kind] + ' · ' + euros(value.amount), displayDate(value.date), target ? account + ' → ' + target : account,
       sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
+  }
+  if (variant.type === 'holding') {
+    return value.pair + ' · ' + (investmentVisible ? value.quantity + (value.cost === null ? '' : ' · ' + euros(value.cost)) : 'Amounts hidden');
   }
   if (variant.type === 'account') return value.kind + ' · ' + euros(value.opening) + ' opening balance · ' + (value.archived ? 'Archived' : 'Active');
   if (variant.type === 'category') return 'Color: ' + value.color + ' · ' + (value.archived ? 'Archived' : 'Active');
@@ -402,6 +528,28 @@ async function runSync(manual = false) {
 const actions = {
   'new-transaction': el => openTransaction('', 'expense', el.dataset.date),
   'new-account': () => openRecord('account', ''),
+  'add-holding': () => openHolding(),
+  'edit-holding': el => openHolding(el.dataset.id),
+  'retry-catalog': () => prepareCatalog(true),
+  'pick-crypto': el => {
+    modal.asset = cryptoCatalog.pairs.find(item => item.pair === el.dataset.pair);
+    if (!modal.asset) return;
+    const selection = $('#selected-crypto');
+    selection.textContent = modal.asset.name + ' · ' + modal.asset.pair;
+    selection.hidden = false;
+    updateCryptoSearch();
+    $('#crypto-quantity').focus();
+  },
+  'delete-holding': () => {
+    const { id, parents } = modal;
+    confirmDialog('Delete holding?', 'This removes the holding and its linked amount from Overview.',
+      'Delete holding', () => save('holding', id, null, parents, 'Holding deleted.'), 'trash');
+  },
+  'crypto-refresh': () => refreshPrices(true),
+  'toggle-crypto': () => {
+    investmentVisible = !investmentVisible;
+    renderPrices();
+  },
   'toggle-balance': el => {
     const { id } = el.dataset;
     if (!id) totalBalanceVisible = !totalBalanceVisible;
@@ -533,6 +681,7 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('input', event => {
+  if (event.target.id === 'crypto-search') updateCryptoSearch();
   if (event.target.id === 'transaction-search') {
     filters.search = event.target.value;
     listPage = 0;
@@ -545,7 +694,9 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const { id, value, name } = event.target;
-  if (id === 'overview-period' || id === 'pay-day') {
+  if (name === 'linkedAccount' && modal?.kind === 'holding') {
+    $('#crypto-book-fields').hidden = !value;
+  } else if (id === 'overview-period' || id === 'pay-day') {
     if (id === 'overview-period') period = value;
     else payDay = Number(value);
     spendingCategory = '';
@@ -567,6 +718,21 @@ document.addEventListener('change', event => {
       '' : 'Add an active subcategory in Categories to use this category.';
   }
 });
+
+async function submitHolding() {
+  const { id, parents, asset } = modal;
+  const { quantity: rawQuantity, cost: rawCost, linkedAccount: account = '', bookValue: rawBookValue } = formData('holding-form');
+  const quantity = quantityFromInput(rawQuantity);
+  const cost = rawCost.trim() ? centsFromInput(rawCost) : null;
+  const bookValue = account ? centsFromInput(rawBookValue) : 0;
+  if (!asset) throw new Error('Choose a cryptocurrency from the search results.');
+  if (!quantity) throw new Error('Enter a positive quantity with up to 36 decimal places.');
+  if (rawCost.trim() && cost === null) throw new Error('Enter a purchase cost with up to two decimal places.');
+  if (bookValue === null) throw new Error('Enter the amount already included in the linked account.');
+  const { name, pair } = asset;
+  await save('holding', id || crypto.randomUUID(), { name, pair, quantity, cost, account, bookValue }, parents,
+    id ? 'Holding updated.' : 'Holding added.');
+}
 
 async function submitTransaction() {
   const form = formData('transaction-form');
@@ -621,7 +787,7 @@ async function saveClient() {
 let submitting = false;
 document.addEventListener('submit', event => {
   const submit = {
-    'transaction-form': submitTransaction, 'record-form': submitRecord,
+    'holding-form': submitHolding, 'transaction-form': submitTransaction, 'record-form': submitRecord,
     'confirm-form': () => modal.onConfirm(), 'drive-config': saveClient
   }[event.target.id];
   if (!submit) return;
@@ -688,28 +854,39 @@ window.addEventListener('appinstalled', () => {
   installPrompt = undefined;
   if (data) render();
 });
-window.addEventListener('online', () => { if (data) { render(); scheduleSync(150); } });
+window.addEventListener('online', () => {
+  if (!data) return;
+  render();
+  scheduleSync(150);
+  quoteAttempts.clear();
+  refreshPrices();
+  if ($('#crypto-search')) prepareCatalog();
+});
 window.addEventListener('offline', () => { if (data) render(); });
 document.addEventListener('visibilitychange', () => {
   if (!data) return;
-  if (document.visibilityState === 'visible') scheduleSync(150);
-  else if (totalBalanceVisible || visibleSavings.size) {
-    totalBalanceVisible = false;
+  if (document.visibilityState === 'visible') {
+    scheduleSync(150);
+    refreshPrices();
+  } else if (totalBalanceVisible || investmentVisible || visibleSavings.size) {
+    totalBalanceVisible = investmentVisible = false;
     visibleSavings.clear();
-    if (page === 'overview' || page === 'accounts') render();
+    if (pricePage() || page === 'accounts') render();
   }
 });
 
 async function init() {
   db = await openLedger();
-  const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences, savedAutoCategories] = await Promise.all(
-    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', applePayPreferenceKey].map(key => read(db, 'meta', key))
+  const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences, savedAutoCategories, savedCatalog, savedQuotes] = await Promise.all(
+    ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', applePayPreferenceKey, 'cryptoCatalog', 'cryptoQuotes'].map(key => read(db, 'meta', key))
   );
   anchor = savedAnchor ?? await setMeta(db, 'anchor', day());
   demo = sample !== false;
   clientId = savedClientId ?? '';
   binding = savedBinding;
   lastSync = savedSync;
+  cryptoCatalog = savedCatalog;
+  cryptoQuotes = savedQuotes ?? {};
   autoCategorizeApplePay = savedAutoCategories === true
     ? await migrateApplePayPreference(db)
     : typeof savedAutoCategories === 'string';
@@ -717,8 +894,10 @@ async function init() {
   if (Number.isInteger(preferences?.payDay) && preferences.payDay >= 1 && preferences.payDay <= 31) payDay = preferences.payDay;
   await refresh(personal(), { rerender: false });
   if (!demo && clientId) prepareIdentity();
-  if (!Object.hasOwn(labels, location.hash.slice(1))) render();
-  else route();
+  if (location.hash && !Object.hasOwn(labels, location.hash.slice(1))) {
+    render();
+    refreshPrices();
+  } else route();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
@@ -738,6 +917,7 @@ setInterval(() => {
   if (!data || document.visibilityState !== 'visible') return;
   if (connected()) runSync().catch(report);
   else if (token) { token = undefined; render(); }
+  refreshPrices();
 }, 45000);
 
 init().catch(error => {

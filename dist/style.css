@@ -557,3 +557,52 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .mobile-nav .nav-link { min-width: 0; padding-inline: .04rem; font-size: .6rem; letter-spacing: -.015em; }
   .calendar-amount { font-size: .64rem; }
 }
+
+.portfolio-overview {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .75rem 1rem; padding: .8rem 1.08rem; margin-bottom: 1rem;
+}
+.portfolio-split, .portfolio-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .8rem; }
+.portfolio-split { flex: 1; align-items: start; gap: .75rem 1.3rem; }
+.portfolio-split > div { display: grid; gap: .22rem; }
+.portfolio-split span, .portfolio-split small { color: var(--muted); font-size: .73rem; }
+.portfolio-split strong { font-size: .97rem; }
+.portfolio-split strong span { color: inherit; font: inherit; }
+.investment-summary { margin-bottom: 1rem; background: #e4ebd8; border-color: #dde5d0; }
+.investment-summary .panel-heading { align-items: start; flex-wrap: wrap; }
+.investment-total {
+  padding: 0 1.1rem 1.1rem; color: var(--green-dark); font: 400 clamp(2rem, 5vw, 3rem)/1 var(--serif);
+  letter-spacing: -.05em; overflow-wrap: anywhere;
+}
+.holding-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: .9rem; }
+.holding-card { min-width: 0; padding: 1rem 1.1rem; }
+.holding-head, .holding-title { display: flex; align-items: center; gap: .6rem; }
+.holding-head { justify-content: space-between; }
+.holding-title div { min-width: 0; overflow-wrap: anywhere; }
+.holding-title h3 { font-size: .98rem; letter-spacing: -.015em; }
+.holding-title span:not(.badge) { font-size: .72rem; color: var(--muted); }
+.holding-value {
+  display: block; margin-top: .9rem; font: 400 2rem/1.1 var(--serif);
+  color: var(--green-dark); letter-spacing: -.045em; overflow-wrap: anywhere;
+}
+.holding-details { display: grid; gap: .42rem; margin: .85rem 0 0; padding-top: .7rem; border-top: 1px solid var(--line); }
+.holding-details > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; }
+.holding-details dt, .holding-details dd, .holding-link { font-size: .76rem; line-height: 1.35; }
+.holding-details dt, .holding-link { color: var(--muted); }
+.holding-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.holding-link { display: flex; align-items: center; gap: .35rem; margin-top: .8rem; }
+.crypto-results, .selected-crypto { grid-column: 1 / -1; }
+.crypto-results { display: grid; align-content: start; gap: .25rem; max-height: 9.2rem; overflow: auto; }
+.crypto-results p, .selected-crypto, #holding-form label small { color: var(--muted); font-size: .76rem; font-weight: 400; }
+.crypto-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .44rem .6rem;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; text-align: left;
+}
+.crypto-choice:hover, .crypto-choice[aria-pressed="true"] { background: #eaf0e2; border-color: #cfd9c7; }
+.crypto-choice span { font-size: .73rem; color: var(--muted); }
+#crypto-book-fields { grid-column: 1 / -1; }
+@media (max-width: 565px) {
+  .portfolio-overview { padding-inline: .75rem; }
+  .investment-total { padding-inline: .75rem; }
+  .page-heading:has([data-action="add-holding"]) { flex-wrap: wrap; }
+}

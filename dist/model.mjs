@@ -1,9 +1,11 @@
+import { quantityFromInput, validMarketPair } from './investments.mjs';
+
 export const version = 1;
 export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid', 'Welfare', 'Other'];
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
 export const accountColors = [...colors, 'teal', 'indigo', 'orange', 'berry'];
 export const kinds = ['expense', 'income', 'transfer'];
-export const recordTypes = ['account', 'category', 'subcategory', 'transaction'];
+export const recordTypes = ['account', 'category', 'subcategory', 'transaction', 'holding'];
 export const maximumCents = 99_999_999_999;
 export const defaultPayDay = 27;
 export const overviewPeriods = { '30': 'Last 30 days', '90': 'Last 90 days', month: 'This month', cycle: 'Pay cycle' };
@@ -112,7 +114,7 @@ export function viewOf(operations) {
     if (!heads.has(key)) heads.set(key, []);
     heads.get(key).push(op);
   }
-  const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), conflicts: [], heads };
+  const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(), conflicts: [], heads };
   for (const variants of heads.values()) {
     // Display the same provisional version on each device while keeping every version for review.
     variants.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
@@ -278,7 +280,7 @@ function cleanOperation(op) {
     typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)) || new Date(op.at).toISOString() !== op.at) throw invalidFormat();
   const v = op.value;
   let value;
-  if (op.type === 'transaction' && v === null) value = null;
+  if (['transaction', 'holding'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
   else if (op.type === 'transaction') {
     if (!kinds.includes(v.kind) || !validAmount(v.amount) || v.amount <= 0 || !identifier(v.account) || !validRef(v.to) ||
@@ -287,6 +289,12 @@ function cleanOperation(op) {
       (v.kind === 'transfer' ? !v.to || v.to === v.account : v.to)) throw invalidFormat();
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
+  } else if (op.type === 'holding') {
+    const { name, pair, quantity, cost, account, bookValue } = v;
+    if (!required(name, 70) || !validMarketPair(pair) || typeof quantity !== 'string' || quantityFromInput(quantity) !== quantity ||
+      (cost !== null && (!validAmount(cost) || cost < 0)) || !validRef(account) || !validAmount(bookValue) ||
+      bookValue < 0 || (!account && bookValue !== 0)) throw invalidFormat();
+    value = { name, pair, quantity, cost, account, bookValue };
   } else {
     if (!required(v.name, 70) || typeof v.archived !== 'boolean') throw invalidFormat();
     const { name, archived } = v;
@@ -351,6 +359,6 @@ export function backup(operations) {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',
     accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: totals.get(a.id) })),
     categories: [...data.category.values()], subcategories: [...data.subcategory.values()],
-    transactions: orderedTransactions(data), operations
+    transactions: orderedTransactions(data), holdings: [...data.holding.values()], operations
   };
 }
