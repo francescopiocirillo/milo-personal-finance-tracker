@@ -7,6 +7,16 @@
 <p align="center">An offline-first personal finance tracker for income, expenses, and balances across accounts.</p>
 <p align="center">Installable on macOS, iPhone, Android, and Windows.</p>
 
+<p align="center">
+  <strong><a href="https://francescopiocirillo.github.io/milo-personal-finance-tracker/">Open Milo on GitHub Pages</a></strong>
+</p>
+<p align="center">
+  <a href="#install-on-your-device">Install Milo</a> ·
+  <a href="./docs/google-drive-sync.md">Set up Google Drive sync</a>
+</p>
+
+![Milo running with sample data, showing account balances, income, expenses, and weekly cash flow](./docs/images/milo-overview.jpg)
+
 ## Why I built Milo
 
 My grandmother used to repeat this saying in dialect.
@@ -37,19 +47,11 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory dist
 
 Open [localhost:8765](http://localhost:8765) to explore the sample workspace. Select **Use my data** to open your own ledger with a starter set of expense categories.
 
-## Deploy to GitHub Pages
-
-The [Pages workflow](./.github/workflows/pages.yml) publishes the contents of `dist/` directly.
-
-1. Add the repository files to your GitHub repository’s `main` branch, including the hidden `.github` folder. GitHub Free supports Pages for public repositories. Keep personal backups and OAuth credentials out of the repository. [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
-2. Open **Settings → Pages**, then set **Build and deployment → Source** to **GitHub Actions**. [Configure the publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-3. Open **Actions → Deploy Milo to GitHub Pages**, choose **Run workflow**, and select `main`. Once it succeeds, open the URL listed under **Settings → Pages**. For a repository called `milo-finance`, the URL will usually look like `https://your-user.github.io/milo-finance/`. Pushes to `main` deploy future updates. [Run a workflow manually](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-
-GitHub Pages serves the app files. Milo keeps the ledger in the browser. GitHub Pages projects under the same hostname share a browser origin, so use a dedicated HTTPS hostname if you want to isolate Milo’s storage from other sites you publish there. [Browser storage and origins](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#cross-origin_data_storage_access)
-
 ## Install on your device
 
-Open the deployed HTTPS address on the device where you want to install Milo. The service worker caches the app after the first online visit, so you can open it and record transactions offline.
+Open [Milo on GitHub Pages](https://francescopiocirillo.github.io/milo-personal-finance-tracker/) on the device where you want to use it. Install it directly from your browser using the steps below. After the first online visit, you can open Milo and record transactions offline.
+
+To start your own ledger, choose **Use my data** if the sample workspace appears. To sync your records across devices, follow the [Google Drive setup guide](./docs/google-drive-sync.md) using your own Google account.
 
 | Device | How to install |
 | --- | --- |
@@ -67,6 +69,8 @@ Milo saves your records in IndexedDB in the browser. The following actions are a
 | **Export CSV** | To review transactions in Excel, Numbers, or a text editor. |
 | **Download JSON** | To keep a complete backup of my accounts, balances, categories, transactions, notes, and revision history. |
 | **Import JSON** | To restore a backup or move my records to another copy of the app. Imports merge revisions, so importing the same file twice keeps a single copy of each entry. |
+
+Each browser origin has its own ledger storage. GitHub Pages projects under the same hostname share an origin. [Browser storage and origins](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#cross-origin_data_storage_access)
 
 The JSON backup is plain text, stores amounts in cents, and can include revisions of deleted entries. Transfers change the two account balances without affecting income or expense totals. Archived accounts still contribute to the total balance.
 

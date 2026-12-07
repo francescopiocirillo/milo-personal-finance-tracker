@@ -16,11 +16,11 @@ In the OAuth client, add the addresses below under **Authorized JavaScript origi
 
 | How you open Milo | What to add |
 | --- | --- |
-| GitHub Pages at `https://your-user.github.io/milo-finance/` | `https://your-user.github.io` |
+| [Milo on GitHub Pages](https://francescopiocirillo.github.io/milo-personal-finance-tracker/) | `https://francescopiocirillo.github.io` |
 | Local development at `http://localhost:8765/` | `http://localhost` and `http://localhost:8765` |
 | A custom HTTPS host | The origin shown under **Settings → Google Drive sync** |
 
-Use your actual GitHub username. An origin consists of the scheme, host, and port. Leave out paths such as `/milo-finance/`, fragments such as `#settings`, and the trailing slash. If you use both the local and hosted copies, add both sets of origins to the same client. Your phone opens the hosted HTTPS address. On each device, `localhost` refers to that device itself. [Google’s rules for JavaScript origins](https://support.google.com/cloud/answer/15549257?hl=en)
+Use the GitHub Pages origin shown above when you open Milo from this repository’s link. If you host your own copy, use the origin shown under **Settings → Google Drive sync** in that copy. An origin consists of the scheme, host, and port. Leave out paths such as `/milo-personal-finance-tracker/`, fragments such as `#settings`, and the trailing slash. If you use both the local and hosted copies, add both sets of origins to the same client. Open the hosted HTTPS address on your phone. On each device, `localhost` refers to that device itself. [Google’s rules for JavaScript origins](https://support.google.com/cloud/answer/15549257?hl=en)
 
 ## 3. Enable the Drive API
 
