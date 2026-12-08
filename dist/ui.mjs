@@ -374,8 +374,9 @@ export function subscriptionsPage(data) {
     .sort((a, b) => a.next.localeCompare(b.next) || a.terms.at(-1).title.localeCompare(b.terms.at(-1).title));
   const ended = items.filter(item => item.ended).sort((a, b) => b.ended.localeCompare(a.ended));
   const add = button('Add subscription', 'add-subscription', { type: 'primary', symbol: 'plus' });
-  const heading = pageHeading('Subscriptions', 'Track recurring expenses and see what is due next.',
-    active.length || ended.length ? add : '');
+  const actions = '<div class="transaction-page-actions">' + transactionViewLink('Back to transactions', 'transactions', 'list') +
+    (active.length || ended.length ? add : '') + '</div>';
+  const heading = pageHeading('Subscriptions', 'Track recurring expenses and see what is due next.', actions);
   const yearly = subscriptionAnnualCost(active);
   const summary = active.length ? '<div class="subscription-metrics">' +
     metric('Estimated monthly cost', Math.round(yearly / 12), 'repeat', 'green', 'Average across active plans') +
