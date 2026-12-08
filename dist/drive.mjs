@@ -1,5 +1,5 @@
 import { cryptoAccountType } from './investments.mjs';
-import { applePayCategories, isApplePayCapture, readDocument, reconcile, version } from './model.mjs';
+import { applePayCategories, isApplePayCapture, isSubscriptionCharge, readDocument, reconcile, version } from './model.mjs';
 import { append, applePayPreferenceKey, claimDrive, read, setMeta } from './store.mjs';
 
 const scope = 'https://www.googleapis.com/auth/drive.appdata';
@@ -85,7 +85,7 @@ async function request(url, token, options = {}) {
 
 async function remoteFiles(token) {
   const params = new URLSearchParams({
-    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-' or name contains 'milo-crypto-' or name contains 'milo-account-deletions-')",
+    spaces: 'appDataFolder', q: "trashed = false and (name contains 'ledger-changes-' or name contains 'milo-holdings-' or name contains 'milo-crypto-' or name contains 'milo-account-deletions-' or name contains 'milo-subscriptions-')",
     fields: 'nextPageToken,incompleteSearch,files(id)', pageSize: '1000'
   });
   const result = [];
@@ -100,6 +100,7 @@ async function remoteFiles(token) {
 
 function batchPrefix(op) {
   // Earlier versions can keep reading the parts of the journal they support.
+  if (op.type === 'subscription' || (op.type === 'transaction' && isSubscriptionCharge(op.record))) return 'milo-subscriptions-';
   if (op.type === 'account' && op.value === null) return 'milo-account-deletions-';
   if ((op.type === 'account' && op.value.kind === cryptoAccountType) ||
     (op.type === 'holding' && op.value?.cryptoAccount)) return 'milo-crypto-';

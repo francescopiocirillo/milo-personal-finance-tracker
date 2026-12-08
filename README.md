@@ -34,9 +34,18 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 - **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye buttons to reveal the total balance or a Savings account balance.
 - **Transactions** records expenses, income, and transfers. Use the floating **+** to add one from any screen. Search by description or note, or filter by type, account, category, and date.
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
-- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without transactions or linked holdings, open it and choose **Delete account**.
+- **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
+- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
 - **Categories** groups expenses into editable categories and subcategories.
 - **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
+
+## Track subscriptions
+
+Open **Transactions → Subscriptions** and choose **Add subscription**. Set the amount, account, category, frequency, and first automatic charge. From an existing expense, **Make recurring** copies those details and proposes the next charge date.
+
+Milo includes charges that have come due whenever you open it, including charges due while it was closed. A monthly charge on the 31st falls on the last available day in shorter months and returns to the 31st when possible. Edit a single expense in **Transactions**, or edit the subscription to apply changes to future charges. **End subscription** stops future entries and keeps past activity.
+
+Subscriptions and edits to individual automatic charges are included in JSON backups and optional Google Drive sync. Update Milo on each device to see subscriptions there.
 
 ## Track crypto
 

@@ -282,6 +282,7 @@ select {
 
 .list-controls { padding: .95rem 1.05rem; }
 .list-controls-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; }
+.transaction-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .list-view-controls { display: flex; align-items: center; gap: .5rem; }
 .tabs { display: inline-flex; gap: .13rem; background: #f2f3eb; padding: .2rem; border-radius: 8px; }
 .tab { color: #506056; background: transparent; min-height: 32px; border: 1px solid transparent; font-size: .78rem; }
@@ -438,7 +439,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 }
 @media (max-width: 565px) {
   .page-heading { gap: .5rem; margin: 1.1rem 0 1rem; }
-  .page-heading:has(.overview-controls, [data-action="csv"]) { flex-wrap: wrap; }
+  .page-heading:has(.overview-controls, [data-action="csv"], [data-action="add-subscription"]) { flex-wrap: wrap; }
   .page-heading p { font-size: .83rem; }
   .demo-strip > span > span { display: none; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .58rem; margin-bottom: .75rem; }
@@ -586,7 +587,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 @media (max-width: 390px) {
   .list-view-controls .tab { padding-inline: .2rem; font-size: .73rem; }
   .transaction-view-link { min-width: 40px; padding-inline: .5rem; }
-  .transaction-view-link span { display: none; }
+  :is(.list-view-controls, .calendar-controls) .transaction-view-link span { display: none; }
 }
 @media (max-width: 360px) {
   .mobile-nav { gap: .1rem; padding-inline: .3rem; }
@@ -644,4 +645,26 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .portfolio-overview { padding-inline: .75rem; }
   .investment-total { padding-inline: .75rem; }
   .page-heading:has([data-action="add-holding"]) { flex-wrap: wrap; }
+}
+
+.overview-subscriptions { margin-bottom: 1rem; }
+.overview-subscriptions .panel-heading { padding-bottom: 1.05rem; }
+.recurring-mark { margin-inline-start: .35rem; color: var(--green); }
+.subscription-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-bottom: .85rem; }
+.subscription-panel { margin-bottom: .85rem; }
+.subscription-panel > summary { cursor: pointer; padding: 1rem 1.05rem; font-size: .9rem; font-weight: 650; color: var(--green-dark); }
+.subscription-row {
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) minmax(10rem, auto) auto;
+  gap: .65rem; padding: .8rem 1.05rem; border-top: 1px solid var(--line);
+}
+.subscription-title, .subscription-charge { display: grid; min-width: 0; gap: .24rem; overflow-wrap: anywhere; }
+.subscription-title strong, .subscription-charge strong { font-size: .9rem; }
+.subscription-title small, .subscription-charge small { font-size: .74rem; color: var(--muted); line-height: 1.35; }
+.subscription-charge { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 565px) {
+  .subscription-metrics { gap: .5rem; }
+  .subscription-metrics .metric-value { font-size: clamp(1.45rem, 7vw, 2rem); }
+  .subscription-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: .38rem .55rem; padding-inline: .75rem; }
+  .subscription-charge { grid-column: 2; text-align: left; }
+  .subscription-row .button { grid-column: 3; grid-row: 1 / span 2; }
 }

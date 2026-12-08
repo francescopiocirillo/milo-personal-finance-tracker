@@ -81,7 +81,7 @@ export function append(db, store, additions, files = [], { applePay, accountRemo
         if (accountRemoval) {
           const { id, base } = accountRemoval;
           const view = viewOf([...base, ...current]);
-          if (view.accountReferences.has(id)) throw new Error('This account has transactions or linked holdings. Archive it to keep its history.');
+          if (view.accountReferences.has(id)) throw new Error('This account has linked transactions, holdings, or subscriptions. Archive it to keep its history.');
           if (!view.account.has(id)) throw new Error('This account was already deleted.');
           const active = view.heads.get('account:' + id) ?? [];
           const confirmed = additions[0].parents;

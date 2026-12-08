@@ -1,8 +1,8 @@
-import { accountColors, accountTypes, backup, balances, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, viewOf } from './model.mjs';
+import { accountColors, accountTypes, backup, balances, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
-import { accountIcon, accountsPage, badge, button, calendarPage, calendarRoute, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, titleFor, transactionResults, transactions } from './ui.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, calendarRoute, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, subscriptionsPage, subscriptionsRoute, titleFor, transactionResults, transactions } from './ui.mjs';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -12,6 +12,7 @@ const defaultFilters = () => ({ search: '', kind: '', account: '', category: '',
 let db;
 let operations;
 let data;
+let ledgerDate;
 let demo = true;
 let anchor;
 let page = 'overview';
@@ -61,7 +62,7 @@ function driveLine() {
 }
 
 function workspaceChrome() {
-  const section = page === calendarRoute ? 'transactions' : page;
+  const section = [calendarRoute, subscriptionsRoute].includes(page) ? 'transactions' : page;
   return chrome(section, demo, driveLine(), navigator.onLine, {
     configured: Boolean(clientId), connected: Boolean(connected()), busy: syncBusy
   });
@@ -86,6 +87,7 @@ function render() {
     overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleAccountBalances, portfolio, cryptoVisible }),
     transactions: () => transactions(data, filters, renderResults()),
     [calendarRoute]: () => calendarPage(data, calendarDate),
+    [subscriptionsRoute]: () => subscriptionsPage(data),
     crypto: () => cryptoPage(portfolio, data.account, cryptoVisible, {
       online: navigator.onLine, busy: Boolean(quoteRequest), error: quoteError
     }),
@@ -96,7 +98,8 @@ function render() {
   };
   main.innerHTML = view.demo + conflicts + shown[page]();
   main.removeAttribute('aria-busy');
-  document.title = (page === calendarRoute ? 'Transactions calendar' : labels[page]) + ' · Milo';
+  const viewTitle = { [calendarRoute]: 'Transactions calendar', [subscriptionsRoute]: 'Subscriptions' };
+  document.title = (viewTitle[page] ?? labels[page]) + ' · Milo';
 }
 
 function shownEntries() {
@@ -131,9 +134,10 @@ const legacyRoutes = new Map([['investments', 'crypto'], ['calendar', calendarRo
 function route() {
   const fragment = location.hash.slice(1);
   const target = legacyRoutes.get(fragment) ?? fragment;
-  if (target && target !== calendarRoute && !Object.hasOwn(labels, target)) return false;
+  if (target && ![calendarRoute, subscriptionsRoute].includes(target) && !Object.hasOwn(labels, target)) return false;
   if (target !== fragment) history.replaceState(null, '', '#' + target);
   page = target || 'overview';
+  if (day() !== ledgerDate) rebuildLedger();
   render();
   refreshPrices();
   main.focus({ preventScroll: true });
@@ -163,12 +167,23 @@ function report(error) {
   } else toast(error.message);
 }
 
+function rebuildLedger() {
+  ledgerDate = day();
+  data = viewOf([...demoPrefix(), ...operations], ledgerDate);
+}
+
+function refreshRecurringDate() {
+  if (day() === ledgerDate) return;
+  rebuildLedger();
+  render();
+}
+
 async function refresh(expected = personal(), { rerender = true } = {}) {
   const generation = ++workspaceChange;
   const result = await read(db, expected);
   if (expected !== personal() || generation !== workspaceChange) return;
   operations = result;
-  data = viewOf([...demoPrefix(), ...operations]);
+  rebuildLedger();
   if (rerender) {
     render();
     refreshPrices();
@@ -376,9 +391,66 @@ function subOptions(category, selected, original) {
       .map(sub => option(sub.id, sub.name + (sub.archived ? ' (archived)' : ''), selected)).join('');
 }
 
+function openSubscription(id = '', source, originId) {
+  const parents = recordsOf('subscription', id);
+  if (parents.length > 1) { openConflicts(); return; }
+  const record = data.subscription.get(id);
+  if (id && (!record || record.ended)) return;
+  if (!id && !transactionAccounts().length) {
+    openRecord('account', '', { after: () => openSubscription('', source, originId) });
+    return;
+  }
+  const term = record?.terms.at(-1);
+  const today = day();
+  const tomorrow = shift(today, 1);
+  const first = record ? subscriptionNextCharge(record, today) : source ?
+    subscriptionChargeOnOrAfter({ first: source.date, cadence: 'monthly' }, source.date < today ? tomorrow : shift(source.date, 1)) : today;
+  const accounts = transactionAccounts(term?.account);
+  const account = term?.account ?? source?.account ?? (accounts.length === 1 ? accounts[0].id : '');
+  const categories = activeIncluding('category', term?.category);
+  const category = term?.category ?? source?.category ?? (categories.some(item => item.id === 'lifestyle') ? 'lifestyle' : '');
+  const sub = term?.subcategory ?? source?.subcategory ??
+    (activeIncluding('subcategory').some(item => item.id === 'subscriptions' && item.category === category) ? 'subscriptions' : '');
+  const allowedAccount = accounts.some(item => item.id === account) ? account : '';
+  const allowedCategory = categories.some(item => item.id === category) ? category : '';
+  modal = { kind: 'subscription', id, parents, record, first, originId };
+  const action = record ? button('End subscription', 'end-subscription', { type: 'danger-quiet' }) : '';
+  modalShell(record ? 'Edit subscription' : 'Add subscription',
+    record ? 'Changes apply to future charges.' : 'Milo adds an expense each time a charge is due.',
+    '<form id="subscription-form"><div class="form-grid"><label class="wide">Name<input required name="title" maxlength="120" ' +
+    'placeholder="e.g. Streaming service" value="' + escape(term?.title ?? source?.title ?? '') + '"></label>' +
+    '<label>Amount per charge' + currencyInput('amount', amountValue(term?.amount ?? source?.amount)) + '</label>' +
+    '<label>Frequency<select name="cadence">' + Object.entries(subscriptionCadences).map(([value, name]) =>
+      option(value, name, term?.cadence ?? 'monthly')).join('') + '</select></label>' +
+    '<label>' + (record ? 'Next charge' : 'First automatic charge') + '<input type="date" name="first" min="' + (record ? tomorrow : today) +
+    '" max="9998-12-31" required value="' + first + '"></label>' +
+    '<label>Account<select name="account" required>' + optionPlaceholder('Choose an account', allowedAccount) +
+    accounts.map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), allowedAccount)).join('') + '</select></label>' +
+    '<label>Category<select name="category" required>' + optionPlaceholder('Choose a category', allowedCategory) +
+    categories.map(item => option(item.id, item.name, allowedCategory)).join('') + '</select></label>' +
+    '<label>Subcategory<select name="subcategory" required>' + subOptions(allowedCategory, sub, term?.subcategory) + '</select></label>' +
+    '</div>' + formActions(record ? 'Save changes' : 'Add subscription', action) + '</form>', 'repeat');
+}
+
+async function makeSubscription() {
+  const { entry } = modal;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(entry.id)));
+  const originId = 'expense-' + [...digest.slice(0, 24)].map(value => value.toString(16).padStart(2, '0')).join('');
+  if (modal?.entry !== entry) return;
+  if (recordsOf('subscription', originId).length) {
+    dialog.close();
+    go(subscriptionsRoute);
+    toast('This expense already has a subscription.');
+    return;
+  }
+  openSubscription('', entry, originId);
+}
+
 function drawTransaction(fields) {
   const entry = modal.entry;
   const isTransfer = fields.kind === 'transfer';
+  const makeRecurring = entry?.kind === 'expense' && !isSubscriptionCharge(entry.id) ?
+    button('Make recurring', 'make-subscription', { type: 'quiet', symbol: 'repeat' }) : '';
   const accountOptions = (key, selected, previous) => optionPlaceholder(key, selected) +
     transactionAccounts(previous, isTransfer).map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('');
   const categoryOptions = optionPlaceholder('Choose a category', fields.category) +
@@ -403,7 +475,7 @@ function drawTransaction(fields) {
     dateMax + '" value="' + escape(fields.date) + '"></label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
     accountOptions('Choose an account', account, entry?.account) + '</select></label>' + remainder + transferHelp + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
     escape(fields.notes) + '</textarea></label></div>' + formActions(entry ? 'Save changes' : 'Add transaction', entry ?
-      button('Delete', 'delete-transaction', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'list');
+      makeRecurring + button('Delete', 'delete-transaction', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'list');
 }
 
 function cryptoTransferHelp(from, to) {
@@ -434,7 +506,7 @@ function openRecord(type, id, context = {}) {
   const deleting = record && type === 'account' && !hasAccountHistory ?
     button('Delete account', 'delete-account', { type: 'danger-quiet', symbol: 'trash' }) : '';
   const archiveHelp = record && hasAccountHistory ?
-    '<p class="help-wide">Accounts with transactions or linked holdings can be archived to keep their history.</p>' : '';
+    '<p class="help-wide">Accounts with linked transactions, holdings, or subscriptions can be archived to keep their history.</p>' : '';
   const activity = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
   const holding = record && isCrypto && !record.archived ? button('Add holding', 'add-account-holding', {
     type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"'
@@ -466,6 +538,11 @@ function conflictDetail(variant) {
     const amounts = cryptoVisible ? value.quantity + (value.cost === null ? '' : ' · ' + euros(value.cost)) : 'Amounts hidden';
     return [value.pair, account, amounts].join(' · ');
   }
+  if (variant.type === 'subscription') {
+    const term = value.terms.at(-1);
+    return [term.title, euros(term.amount), subscriptionCadences[term.cadence],
+      value.ended ? 'Ended ' + displayDate(value.ended) : 'Next ' + displayDate(subscriptionNextCharge(value))].join(' · ');
+  }
   if (variant.type === 'account') {
     const valuation = value.kind === cryptoAccountType ? 'Market value' : euros(value.opening) + ' opening balance';
     return value.kind + ' · ' + valuation + ' · ' + (value.archived ? 'Archived' : 'Active');
@@ -481,7 +558,7 @@ function openConflicts() {
   const captions = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
   modalShell('Review conflicting edits', 'Choose the version to keep. Until then, Milo displays one provisional version.',
     '<div class="conflict-list">' + conflicts.map(({ type, record, variants }, group) => '<section><h3>' + titleFor[type] + '</h3>' +
-      variants.map((variant, index) => '<div class="variant"><div><strong>' + escape(variant.value?.title ?? variant.value?.name ?? 'Deleted record') +
+      variants.map((variant, index) => '<div class="variant"><div><strong>' + escape(variant.value?.title ?? variant.value?.name ?? variant.value?.terms?.at(-1).title ?? 'Deleted record') +
         '</strong><p>' + escape(conflictDetail(variant)) + '</p><small>' + captions.format(new Date(variant.at)) + (index === 0 && (variant.value || !data[type].has(record)) ? ' · Currently displayed' : '') +
         '</small></div>' + button('Keep', 'keep-version', { attrs: 'data-group="' + group + '" data-index="' + index + '"' }) + '</div>').join('') +
       '</section>').join('') + '</div>' + fieldsError(), 'alert');
@@ -592,6 +669,14 @@ async function runSync(manual = false) {
 }
 
 const actions = {
+  'add-subscription': () => openSubscription(),
+  'edit-subscription': el => openSubscription(el.dataset.id),
+  'make-subscription': makeSubscription,
+  'end-subscription': () => {
+    const { id, parents, record } = modal;
+    confirmDialog('End subscription?', 'Future charges will stop. Charges already recorded stay in your ledger.', 'End subscription',
+      () => save('subscription', id, { terms: record.terms, ended: day() }, parents, 'Subscription ended.'), 'archive');
+  },
   'new-transaction': el => openTransaction('', 'expense', el.dataset.date),
   'new-account': () => openRecord('account', ''),
   'add-holding': () => openHolding(),
@@ -793,6 +878,8 @@ document.addEventListener('change', event => {
     listPage = 0;
     render();
     $('#' + id).focus();
+  } else if (name === 'category' && modal?.kind === 'subscription') {
+    dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.record?.terms.at(-1).subcategory);
   } else if (name === 'category' && modal?.kind === 'transaction') {
     dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.entry?.subcategory);
     $('#subcategory-help').textContent = activeIncluding('subcategory', modal.entry?.subcategory).some(sub => sub.category === value) ?
@@ -819,6 +906,32 @@ async function submitHolding() {
   const { name, pair } = asset;
   await save('holding', id || crypto.randomUUID(), { name, pair, quantity, cost, account, bookValue, cryptoAccount }, parents,
     id ? 'Holding updated.' : 'Holding added.');
+}
+
+async function submitSubscription() {
+  const { id, parents, record, first: previousNext, originId } = modal;
+  const form = formData('subscription-form');
+  const title = form.title.trim();
+  const amount = centsFromInput(form.amount);
+  const effective = id ? shift(day(), 1) : day();
+  if (!title) throw new Error('Enter a subscription name.');
+  if (amount === null || amount <= 0) throw new Error('Enter a positive amount with up to two decimal places.');
+  if (form.first < effective) throw new Error('Choose a date on or after ' + displayDate(effective) + '.');
+  if (!transactionAccounts(record?.terms.at(-1).account).some(item => item.id === form.account)) {
+    throw new Error('Choose an account for the subscription.');
+  }
+  if (data.subcategory.get(form.subcategory)?.category !== form.category) {
+    throw new Error('Choose a subcategory that belongs to the selected category.');
+  }
+  if (originId && recordsOf('subscription', originId).length) throw new Error('This expense already has a subscription.');
+  const previous = record?.terms.at(-1);
+  const first = previous?.cadence === form.cadence && previousNext === form.first ? previous.first : form.first;
+  const term = { since: id ? effective : first, first, cadence: form.cadence, title, amount, account: form.account,
+    category: form.category, subcategory: form.subcategory };
+  const history = record?.terms.filter(item => item.since < effective) ?? [];
+  await save('subscription', id || originId || crypto.randomUUID(), { terms: [...history, term], ended: '' }, parents,
+    id ? 'Subscription updated.' : 'Subscription added.');
+  if (!id && page !== subscriptionsRoute) go(subscriptionsRoute);
 }
 
 async function submitTransaction() {
@@ -880,7 +993,7 @@ async function saveClient() {
 let submitting = false;
 document.addEventListener('submit', event => {
   const submit = {
-    'holding-form': submitHolding, 'transaction-form': submitTransaction, 'record-form': submitRecord,
+    'holding-form': submitHolding, 'subscription-form': submitSubscription, 'transaction-form': submitTransaction, 'record-form': submitRecord,
     'confirm-form': () => modal.onConfirm(), 'drive-config': saveClient
   }[event.target.id];
   if (!submit) return;
@@ -959,6 +1072,7 @@ window.addEventListener('offline', () => { if (data) render(); });
 document.addEventListener('visibilitychange', () => {
   if (!data) return;
   if (document.visibilityState === 'visible') {
+    refreshRecurringDate();
     scheduleSync(150);
     refreshPrices();
   } else if (totalBalanceVisible || cryptoVisible || visibleAccountBalances.size) {
@@ -1010,6 +1124,7 @@ channel?.addEventListener('message', async event => {
 
 setInterval(() => {
   if (!data || document.visibilityState !== 'visible') return;
+  refreshRecurringDate();
   if (connected()) runSync().catch(report);
   else if (token) { token = undefined; render(); }
   refreshPrices();

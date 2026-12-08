@@ -5,7 +5,11 @@ export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid',
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
 export const accountColors = [...colors, 'teal', 'indigo', 'orange', 'berry'];
 export const kinds = ['expense', 'income', 'transfer'];
-export const recordTypes = ['account', 'category', 'subcategory', 'transaction', 'holding'];
+export const recordTypes = ['account', 'category', 'subcategory', 'transaction', 'holding', 'subscription'];
+export const subscriptionCadences = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
+export const subscriptionMonths = { monthly: 1, quarterly: 3, yearly: 12 };
+const subscriptionChargeRecord = /^subscription-charge-[a-z0-9][a-z0-9-]{0,63}-\d{4}-\d{2}-\d{2}$/i;
+export const isSubscriptionCharge = id => subscriptionChargeRecord.test(id);
 export const maximumCents = 99_999_999_999;
 export const defaultPayDay = 27;
 export const overviewPeriods = { '30': 'Last 30 days', '90': 'Last 90 days', month: 'This month', cycle: 'Pay cycle' };
@@ -97,7 +101,7 @@ export function operation(type, record, value, parents = []) {
   return { id: crypto.randomUUID(), type, record, parents: parents.map(parent => parent.id), at: new Date().toISOString(), value };
 }
 
-export function viewOf(operations) {
+export function viewOf(operations, today = day()) {
   // A record can have several active revisions when devices edit it independently.
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
@@ -121,6 +125,14 @@ export function viewOf(operations) {
     heads.get(key).push(op);
   }
   const accountReferences = new Set();
+  for (const variants of [...heads.values()]) {
+    if (variants[0].type !== 'subscription') continue;
+    const subscription = variants.sort(newestFirst)[0];
+    addSubscriptionCharges(heads, subscription, today);
+    for (const { value } of variants) {
+      if (!value.ended) accountReferences.add(value.terms.at(-1).account);
+    }
+  }
   for (const variants of heads.values()) {
     for (const { type, value } of variants) {
       if (!value || (type !== 'transaction' && type !== 'holding')) continue;
@@ -128,7 +140,7 @@ export function viewOf(operations) {
     }
   }
   const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
-    conflicts: [], heads, accountReferences };
+    subscription: new Map(), conflicts: [], heads, accountReferences };
   for (const variants of heads.values()) {
     // Prefer a live account revision when any active movement or holding needs that account.
     const needsAccount = variants[0].type === 'account' && accountReferences.has(variants[0].record);
@@ -207,6 +219,40 @@ export function shiftMonth(value, months) {
   const first = asDate(value.slice(0, 8) + '01');
   first.setMonth(first.getMonth() + months);
   return dateInMonth(day(first), asDate(value).getDate());
+}
+
+export function subscriptionChargeOnOrAfter({ first, cadence }, from) {
+  const monthNumber = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
+  const span = subscriptionMonths[cadence];
+  const elapsed = Math.max(0, monthNumber(from) - monthNumber(first));
+  const offset = Math.floor(elapsed / span) * span;
+  const candidate = shiftMonth(first, offset);
+  return candidate >= from ? candidate : shiftMonth(first, offset + span);
+}
+
+export function subscriptionNextCharge(subscription, today = day()) {
+  if (subscription.ended) return null;
+  const term = subscription.terms.at(-1);
+  return subscriptionChargeOnOrAfter(term, term.since > today ? term.since : shift(today, 1));
+}
+
+function addSubscriptionCharges(heads, { record, value: subscription }, today) {
+  // A due date is the same transaction on every device. Saved edits and deletions take precedence.
+  const finalDay = subscription.ended && subscription.ended < today ? subscription.ended : today;
+  for (const [index, term] of subscription.terms.entries()) {
+    const nextTerm = subscription.terms[index + 1]?.since;
+    if (term.since > finalDay) break;
+    for (let date = subscriptionChargeOnOrAfter(term, term.since);
+      date <= finalDay && (!nextTerm || date < nextTerm);
+      date = subscriptionChargeOnOrAfter(term, shift(date, 1))) {
+      const id = 'subscription-charge-' + record + '-' + date;
+      const key = 'transaction:' + id;
+      if (heads.has(key)) continue;
+      const { title, amount, account, category, subcategory } = term;
+      const value = { title, amount, account, category, subcategory, date, kind: 'expense', to: '', notes: '' };
+      heads.set(key, [{ ...seed('transaction', id, value), at: date + 'T00:00:00.000Z' }]);
+    }
+  }
 }
 
 function daysSinceMonday(value) {
@@ -291,6 +337,7 @@ const bounded = (value, max) => typeof value === 'string' && value.length <= max
 const required = (value, max) => bounded(value, max) && value.trim().length > 0;
 const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
+const validSubscriptionDate = value => validDate(value) && value >= '1900-01-01' && value <= '9998-12-31';
 const validAmount = value => Number.isSafeInteger(value) && Math.abs(value) <= maximumCents;
 const validRef = value => value === '' || identifier(value);
 const invalidFormat = () => new Error('This file contains an invalid Milo record or uses an unsupported format.');
@@ -310,6 +357,18 @@ function cleanOperation(op) {
       (v.kind === 'transfer' ? !v.to || v.to === v.account : v.to)) throw invalidFormat();
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
+  } else if (op.type === 'subscription') {
+    if (op.record.length > 64 || (v.ended !== '' && !validSubscriptionDate(v.ended)) ||
+      !Array.isArray(v.terms) || !v.terms.length) throw invalidFormat();
+    const terms = v.terms.map((term, index) => {
+      if (!term || typeof term !== 'object') throw invalidFormat();
+      const { since, first, cadence, title, amount, account, category, subcategory } = term;
+      if (!validSubscriptionDate(since) || !validSubscriptionDate(first) || (index && since <= v.terms[index - 1].since) ||
+        !Object.hasOwn(subscriptionCadences, cadence) || !required(title, 120) || !validAmount(amount) || amount <= 0 ||
+        !identifier(account) || !identifier(category) || !identifier(subcategory)) throw invalidFormat();
+      return { since, first, cadence, title, amount, account, category, subcategory };
+    });
+    value = { terms, ended: v.ended };
   } else if (op.type === 'holding') {
     const { name, pair, quantity, cost, account, bookValue, cryptoAccount = '' } = v;
     if (!required(name, 70) || !validMarketPair(pair) || typeof quantity !== 'string' || quantityFromInput(quantity) !== quantity ||
@@ -383,6 +442,6 @@ export function backup(operations, quotes = {}) {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',
     accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: accountValues.get(a.id) })),
     categories: [...data.category.values()], subcategories: [...data.subcategory.values()],
-    transactions: orderedTransactions(data), holdings: [...data.holding.values()], operations
+    transactions: orderedTransactions(data), holdings: [...data.holding.values()], subscriptions: [...data.subscription.values()], operations
   };
 }

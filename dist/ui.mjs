@@ -1,5 +1,5 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { asDate, balances, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor } from './model.mjs';
+import { asDate, balances, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -35,6 +35,7 @@ const paths = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   upload: '<path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  repeat: '<path d="m16 2 4 4-4 4M20 6H7a4 4 0 0 0-4 4v1m5 11-4-4 4-4m-4 4h13a4 4 0 0 0 4-4v-1"/>',
   refresh: '<path d="M20 9a8 8 0 1 0 .1 5m.9-10v5h-5"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/>',
   archive: '<path d="M5 8v12h14V8M3 4h18v4H3zm6 8h6"/>',
@@ -49,9 +50,10 @@ export const emblem = '<svg width="23" height="23" viewBox="0 0 48 48" fill="non
 export const pages = [['overview', 'Overview', 'grid'], ['transactions', 'Transactions', 'list'],
   ['accounts', 'Accounts', 'wallet'], ['crypto', 'Crypto', 'coins'], ['categories', 'Categories', 'tag'], ['settings', 'Settings', 'settings']];
 export const calendarRoute = 'transactions/calendar';
+export const subscriptionsRoute = 'transactions/subscriptions';
 export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
 const workspacePages = pages.filter(([id]) => id !== 'settings');
-export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding' };
+export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding', subscription: 'Subscription' };
 export const kindNames = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const ordinal = new Intl.PluralRules('en', { type: 'ordinal' });
 const ordinals = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
@@ -191,8 +193,10 @@ export function transactionTable(entries, data) {
       const to = data.account.get(entry.to)?.name ?? 'Unknown account';
       const amount = (entry.kind === 'expense' ? '−' : entry.kind === 'income' ? '+' : '') + euros(entry.amount);
       const where = entry.kind === 'transfer' ? account + ' → ' + to : account;
+      const recurring = isSubscriptionCharge(entry.id) ? '<span class="recurring-mark" title="Subscription charge">' +
+        icon('repeat', 13) + '<span class="sr-only">Subscription charge</span></span>' : '';
       return '<tr><td><button class="entry-button" type="button" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) +
-        '">' + badge(cat.icon, cat.color) + '<span class="entry-text"><strong>' + escape(entry.title) + '</strong><small class="mobile-date">' +
+        '">' + badge(cat.icon, cat.color) + '<span class="entry-text"><strong>' + escape(entry.title) + recurring + '</strong><small class="mobile-date">' +
         shortDate(entry.date) + ' · ' + escape(cat.sub || cat.name) + '</small></span></button></td><td><span class="tag ' + escape(cat.color) + '" title="' +
         escape(cat.name) + '">' + escape(cat.sub || cat.name) + '</span></td><td class="entry-account">' + escape(where) + '</td><td class="entry-date">' +
         displayDate(entry.date) + '</td><td class="entry-amount ' + entry.kind + '">' + amount + '</td><td><button type="button" class="icon-button row-edit" title="Edit transaction" aria-label="Edit ' +
@@ -264,6 +268,7 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
     '<section class="panel accounts-overview"><div class="panel-heading"><div><h2>Accounts</h2><p>Where your money lives</p></div>' + link('View all', 'accounts') + '</div>' +
     (accounts.length ? '<div class="account-list">' + accounts.slice(0, 4).map(item => accountRow(item, totalByAccount, { balanceVisible: visibleAccountBalances?.has(item.id) })).join('') + '</div>' :
       empty('wallet', 'Set up your first account', 'Add a bank account, savings, or cash wallet.', button('Add account', 'new-account', { symbol: 'plus' }))) + '</section></div>' +
+    subscriptionOverview(data) +
     '<section class="panel overview-transactions"><div class="panel-heading"><div><h2>Recent transactions</h2><p>Your latest activity across accounts</p></div>' + link('View all', 'transactions') +
     '</div>' + (entries.length ? transactionTable(entries.slice(0, 5), data) :
     empty('list', 'No transactions yet', 'Add your first income, expense, or transfer.', button('New transaction', 'new-transaction', { symbol: 'plus' }))) + '</section>';
@@ -335,6 +340,54 @@ function transactionViewLink(label, route, symbol) {
     icon(symbol, 17) + '<span>' + label + '</span></a>';
 }
 
+function subscriptionAnnualCost(subscriptions) {
+  return subscriptions.reduce((sum, item) => {
+    const term = item.terms.at(-1);
+    return sum + term.amount * (12 / subscriptionMonths[term.cadence]);
+  }, 0);
+}
+
+function subscriptionOverview(data) {
+  const active = [...data.subscription.values()].filter(item => !item.ended);
+  if (!active.length) return '';
+  const count = active.length + (active.length === 1 ? ' active plan' : ' active plans');
+  const monthly = euros(Math.round(subscriptionAnnualCost(active) / 12));
+  return '<section class="panel overview-subscriptions"><div class="panel-heading"><div><h2>Subscriptions</h2><p>' + count +
+    ' · ' + monthly + ' estimated per month</p></div>' + link('View all', subscriptionsRoute) + '</div></section>';
+}
+
+function subscriptionRow(item, data) {
+  const { title, amount, cadence, account, category, subcategory } = item.terms.at(-1);
+  const caption = [data.account.get(account)?.name ?? 'Account unavailable', data.category.get(category)?.name,
+    data.subcategory.get(subcategory)?.name].filter(Boolean).join(' · ');
+  const charge = item.ended ? 'Ended ' + displayDate(item.ended) : 'Next ' + displayDate(item.next);
+  return '<div class="subscription-row">' + badge('repeat', 'green') + '<div class="subscription-title"><strong>' + escape(title) +
+    '</strong><small>' + escape(caption) + '</small></div><div class="subscription-charge"><strong>' + euros(amount) +
+    '</strong><small>' + subscriptionCadences[cadence] + ' · ' + charge + '</small></div>' +
+    (item.ended ? '' : button('Edit', 'edit-subscription', { type: 'quiet', attrs: 'data-id="' + escape(item.id) +
+      '" aria-label="Edit ' + escape(title) + ' subscription"' })) + '</div>';
+}
+
+export function subscriptionsPage(data) {
+  const items = [...data.subscription.values()];
+  const active = items.filter(item => !item.ended).map(item => ({ ...item, next: subscriptionNextCharge(item) }))
+    .sort((a, b) => a.next.localeCompare(b.next) || a.terms.at(-1).title.localeCompare(b.terms.at(-1).title));
+  const ended = items.filter(item => item.ended).sort((a, b) => b.ended.localeCompare(a.ended));
+  const add = button('Add subscription', 'add-subscription', { type: 'primary', symbol: 'plus' });
+  const heading = pageHeading('Subscriptions', 'Track recurring expenses and see what is due next.',
+    active.length || ended.length ? add : '');
+  const yearly = subscriptionAnnualCost(active);
+  const summary = active.length ? '<div class="subscription-metrics">' +
+    metric('Estimated monthly cost', Math.round(yearly / 12), 'repeat', 'green', 'Average across active plans') +
+    metric('Estimated yearly cost', yearly, 'calendar', 'gold', 'Based on current plans') + '</div>' : '';
+  return heading + summary + '<section class="panel subscription-panel">' + (active.length ?
+    '<div class="panel-heading"><h2>Active subscriptions</h2></div>' + active.map(item => subscriptionRow(item, data)).join('') :
+    empty('repeat', 'No active subscriptions', 'Add a recurring expense and Milo will include it when each charge is due.',
+      active.length || ended.length ? '' : add)) + '</section>' +
+    (ended.length ? '<details class="panel subscription-panel"><summary>Ended subscriptions</summary>' +
+      ended.map(item => subscriptionRow(item, data)).join('') + '</details>' : '');
+}
+
 function calendarAmount(kind, amount) {
   if (!amount) return '';
   const sign = kind === 'income' ? '+' : '−';
@@ -397,7 +450,9 @@ export function transactions(data, filters, results) {
     [...data.account.values()].map(item => option(item.id, item.name, filters.account)).join('') + '</select></label>';
   const categorySelect = '<label class="filter-field"><span>Category</span><select id="filter-category">' + option('', 'All categories', filters.category) +
     [...data.category.values()].map(item => option(item.id, item.name, filters.category)).join('') + '</select></label>';
-  return pageHeading('Transactions', 'Find, review, and edit your financial activity.', button('Export CSV', 'csv', { symbol: 'download' })) +
+  const tools = '<div class="transaction-page-actions">' + transactionViewLink('Subscriptions', subscriptionsRoute, 'repeat') +
+    button('Export CSV', 'csv', { symbol: 'download' }) + '</div>';
+  return pageHeading('Transactions', 'Find, review, and edit your financial activity.', tools) +
     '<section class="panel list-panel"><div class="list-controls"><div class="list-controls-top"><div class="list-view-controls"><div class="tabs" aria-label="Transaction type">' +
     [['', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([value, name]) =>
       button(name, 'filter-type', { type: 'tab', attrs: 'data-kind="' + value + '" aria-pressed="' + (value === filters.kind) + '"' })).join('') +
