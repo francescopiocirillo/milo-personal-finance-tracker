@@ -10,3 +10,9 @@ Explore using Android automation to send contactless purchases to Milo through i
 ## Buy Me a Coffee in the README
 
 Once my Buy Me a Coffee page is live, add a support link beneath **Open Milo on GitHub Pages** in the README.
+
+## Debts and loans
+
+- Track money I owe and money others owe me, with the original amount, outstanding balance, and upcoming repayment dates.
+- Record instalments, partial repayments, and early payoffs. Link them to existing transactions so each payment is counted once.
+- Show principal repaid, interest, and fees, and let me see what is due next across all active loans.
