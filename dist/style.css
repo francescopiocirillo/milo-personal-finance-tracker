@@ -119,7 +119,7 @@ main > .page-heading:first-child { margin-top: .72rem; }
 .button {
   display: inline-flex; gap: .46rem; align-items: center; justify-content: center; text-decoration: none;
   border: 1px solid transparent; border-radius: 7px; padding: .55rem .78rem;
-  font-size: .84rem; font-weight: 630; line-height: 1.15; min-height: 37px; transition: background .15s, border-color .15s;
+  font-size: .84rem; font-weight: 630; line-height: 1.15; min-height: 37px;
   white-space: nowrap;
 }
 .primary { background: var(--green-dark); color: #f4f9f2; border-color: var(--green-dark); }
@@ -128,7 +128,6 @@ main > .page-heading:first-child { margin-top: .72rem; }
   position: fixed; z-index: 4; bottom: var(--quick-add-bottom); right: calc(1.25rem + env(safe-area-inset-right));
   display: grid; place-items: center; width: var(--quick-add-size); height: var(--quick-add-size); padding: 0;
   border: 1px solid var(--green-dark); border-radius: 50%; box-shadow: 0 5px 16px #233e3140;
-  transition: background .15s, box-shadow .15s;
 }
 .quick-add:hover { box-shadow: 0 6px 19px #233e3150; }
 .secondary { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
@@ -487,6 +486,39 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .period-control > svg { left: .4rem; width: 15px; }
   .dialog-inner { padding: .85rem; }
 }
+@keyframes lift-in {
+  from { opacity: 0; transform: translateY(7px); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes refresh-spin {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: lift-in 165ms cubic-bezier(.2, .75, .3, 1); }
+  dialog[open]::backdrop { animation: fade-in 140ms ease-out; }
+  .toast {
+    animation: lift-in 160ms ease-out, fade-out 160ms ease-in calc(var(--lifetime) - 160ms) forwards;
+  }
+  .quick-add { transition: background-color .15s, box-shadow .15s, transform 110ms ease-out; }
+  .quick-add:active { transform: scale(.94); }
+  .button:active:not(:disabled, [aria-disabled="true"], .tab) { transform: scale(.98); }
+  .button { transition: background-color .15s, border-color .15s, transform 90ms ease-out; }
+  .nav-link, .icon-button, .account-row, .sub-item, .calendar-day, .spend-row {
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+  /* Brief requests finish before the indicator starts moving. */
+  [data-action="sync"][aria-busy="true"] svg,
+  [data-action="crypto-refresh"][aria-busy="true"] svg {
+    animation: refresh-spin 1.1s linear 350ms infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }

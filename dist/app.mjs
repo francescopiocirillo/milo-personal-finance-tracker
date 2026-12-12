@@ -133,32 +133,50 @@ function go(id) {
 
 const legacyRoutes = new Map([['investments', 'crypto'], ['calendar', calendarRoute]]);
 
+// Animate explicit navigation only. Background refreshes also rebuild the entire view.
+function reveal(element, transform = 'none') {
+  if (!matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+  element?.animate?.([{ opacity: .55, transform }, { opacity: 1, transform: 'none' }],
+    { duration: 150, easing: 'ease-out' });
+}
+
 function route() {
   const fragment = location.hash.slice(1);
   const target = legacyRoutes.get(fragment) ?? fragment;
   if (target && ![calendarRoute, subscriptionsRoute].includes(target) && !Object.hasOwn(labels, target)) return false;
   if (target !== fragment) history.replaceState(null, '', '#' + target);
+  const previous = page;
+  const opening = main.hasAttribute('aria-busy');
   page = target || 'overview';
   if (day() !== ledgerDate) rebuildLedger();
   render();
   refreshPrices();
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  if (!opening && previous !== page) reveal(main, 'translateY(4px)');
   return true;
 }
 
 function selectCalendarDate(date, focus) {
+  const previous = calendarDate;
   calendarDate = date;
   render();
   main.querySelector(focus)?.focus({ preventScroll: true });
+  if (date.slice(0, 7) !== previous.slice(0, 7)) {
+    reveal($('.calendar-grid'), date > previous ? 'translateX(7px)' : 'translateX(-7px)');
+  } else if (date !== previous) {
+    reveal($('.calendar-details'));
+  }
 }
 
 function toast(message) {
   const item = document.createElement('div');
   item.className = 'toast';
   item.innerHTML = icon('info', 17) + '<span>' + escape(message) + '</span>';
+  const lifetime = 4800;
+  item.style.setProperty('--lifetime', lifetime + 'ms');
   $('#toasts').append(item);
-  setTimeout(() => item.remove(), 4800);
+  setTimeout(() => item.remove(), lifetime);
 }
 
 function report(error) {
@@ -778,16 +796,19 @@ const actions = {
     dialog.querySelector('[data-kind="' + el.dataset.kind + '"]').focus();
   },
   'filter-type': el => {
+    const changed = filters.kind !== el.dataset.kind || listPage !== 0;
     filters.kind = el.dataset.kind;
     if (filters.kind === 'income' || filters.kind === 'transfer') filters.category = '';
     listPage = 0;
     render();
+    if (changed) reveal($('#transaction-results'));
     main.querySelector('[data-action="filter-type"][aria-pressed="true"]').focus();
   },
   'clear-filters': () => {
     filters = defaultFilters();
     listPage = 0;
     render();
+    reveal($('#transaction-results'));
     $('#transaction-search').focus();
   },
   'page-prev': () => { listPage = Math.max(0, listPage - 1); $('#transaction-results').innerHTML = renderResults(); },
@@ -905,6 +926,8 @@ document.addEventListener('change', event => {
     spendingCategory = '';
     render();
     $('#' + id).focus();
+    reveal($('.cashflow'));
+    reveal($('.spending'));
     setMeta(db, 'overviewPreferences', { period, payDay }).catch(report);
   } else if (id === 'apple-pay-auto-categories') {
     saveApplePayPreference(event.target);
@@ -914,6 +937,7 @@ document.addEventListener('change', event => {
     if (key === 'category' && value) filters.kind = 'expense';
     listPage = 0;
     render();
+    reveal($('#transaction-results'));
     $('#' + id).focus();
   } else if (name === 'category' && modal?.kind === 'subscription') {
     dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.record?.terms.at(-1).subcategory);
