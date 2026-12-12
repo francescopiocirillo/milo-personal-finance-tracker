@@ -261,7 +261,12 @@ select {
 }
 .entry-button .badge { width: 32px; height: 32px; border-radius: 7px; }
 .entry-button .badge svg { width: 16px; height: 16px; }
+.entry-button strong {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .entry-button .mobile-date { display: none; }
+.transactions-table :is(.tag, .entry-account) { overflow-wrap: anywhere; }
 .tag { display: inline-block; border-radius: 5px; padding: .22rem .4rem; font-weight: 600; line-height: 1.15; font-size: .71rem; }
 .transactions-table .entry-amount { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 650; }
 .transactions-table .entry-amount.income { color: #3b6542; }
@@ -406,6 +411,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .overview-grid { grid-template-columns: 1.43fr 1fr; }
   .legend { gap: .4rem; }
   .chart { margin-inline: .7rem; gap: .35rem; }
+  .transactions-table :is(th,td) { padding-inline: .35rem; }
   .transactions-table th:nth-child(3) { min-width: 94px; }
   .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-entry { gap: .42rem; }
@@ -441,6 +447,19 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .mobile-nav .nav-link:hover, .mobile-nav .nav-link[aria-current="page"] { color: #294435; background: #eaf0e2; }
   .mobile-nav .nav-link[aria-current="page"] svg { color: #35523f; }
 }
+/* The sidebar takes up part of the list width above 780px. */
+@media (max-width: 680px), (min-width: 781px) and (max-width: 900px) {
+  .transactions-table :is(th,td):nth-child(2),
+  .transactions-table :is(th,td):nth-child(3),
+  .transactions-table :is(th,td):nth-child(4) { display: none; }
+  /* Let the description use the space left by the amount and edit button. */
+  .transactions-table th:first-child { width: 100%; }
+  .transactions-table th, .transactions-table td { padding-inline: .24rem; }
+  .transactions-table :is(th,td):first-child { padding-left: .75rem; }
+  .transactions-table td:last-child { padding-right: .32rem; width: 25px; }
+  .transactions-table .row-edit { min-width: 24px; }
+  .entry-button .mobile-date { display: block; overflow-wrap: anywhere; }
+}
 @media (max-width: 565px) {
   .page-heading { gap: .5rem; margin: 1.1rem 0 1rem; }
   .page-heading:has(.overview-controls, .transaction-page-actions) { flex-wrap: wrap; }
@@ -458,24 +477,19 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .accounts-overview { min-height: auto; }
   .cashflow { margin-bottom: .75rem; }
   .chart { height: 150px; margin-inline: .8rem; }
-  .transactions-table :is(th,td):nth-child(2),
-  .transactions-table :is(th,td):nth-child(3),
-  .transactions-table :is(th,td):nth-child(4) { display: none; }
-  .transactions-table th:first-child { width: auto; }
-  .transactions-table th, .transactions-table td { padding-inline: .24rem; }
-  .transactions-table :is(th,td):first-child { padding-left: .75rem; }
-  .transactions-table td:last-child { padding-right: .32rem; width: 25px; }
-  .transactions-table .row-edit { min-width: 24px; }
-  .entry-button .mobile-date { display: block; }
   .panel-heading { padding-inline: .75rem; }
   .page-heading .button { max-width: max-content; }
   .list-controls { padding: .72rem .68rem; }
   .list-controls-top { gap: .42rem; }
-  .list-view-controls { gap: .38rem; }
+  .list-view-controls { flex-wrap: wrap; gap: .38rem; }
   .list-view-controls .tab { padding-inline: .25rem; font-size: .75rem; }
   .list-view-controls .transaction-view-link { padding-inline: .5rem; }
   .search-control { max-width: none; }
-  .filter-field { max-width: none; flex: 1 1 42%; }
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-field { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: none; }
+  .date-filter input { max-width: 100%; }
+  .clear-filters { grid-column: 1 / -1; }
+  .clear-filters:empty { display: none; }
   .category-grid { grid-template-columns: 1fr; }
   .setting-row { flex-wrap: wrap; padding-inline: .75rem; }
   .setting-row > div { flex: 1 1 70%; }
@@ -582,10 +596,6 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .calendar-day { align-items: center; text-align: center; gap: .38rem; min-height: 64px; padding: .32rem .12rem; }
   .calendar-number { min-width: 21px; min-height: 21px; font-size: .76rem; }
   .calendar-amount { font-size: .69rem; }
-  .calendar-details .transactions-table { table-layout: fixed; }
-  .calendar-details .transactions-table th:nth-child(5) { width: 6rem; }
-  .calendar-details .transactions-table th:last-child { width: 1.65rem; }
-  .calendar-details .entry-amount { overflow: hidden; text-overflow: ellipsis; }
   .calendar-empty { padding-inline: .75rem; }
 }
 @media (max-width: 390px) {
