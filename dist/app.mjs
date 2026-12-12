@@ -1,4 +1,4 @@
-import { accountColors, accountTypes, backup, balances, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
+import { accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
@@ -104,7 +104,9 @@ function render() {
 
 function shownEntries() {
   const query = filters.search.trim().toLowerCase();
-  return orderedTransactions(data).filter(item => {
+  const entries = orderedTransactions(data);
+  const items = filters.kind === 'expense' ? entries.map(cashFlowEntry).filter(Boolean) : entries;
+  return items.filter(item => {
     if (filters.kind && item.kind !== filters.kind) return false;
     if (filters.account && item.account !== filters.account && item.to !== filters.account) return false;
     if (filters.category && item.category !== filters.category) return false;
@@ -112,7 +114,7 @@ function shownEntries() {
     if (!query) return true;
     return [
       item.title, item.notes, data.account.get(item.account)?.name, data.account.get(item.to)?.name,
-      data.category.get(item.category)?.name, data.subcategory.get(item.subcategory)?.name, kindNames[item.kind]
+      data.category.get(item.category)?.name, data.subcategory.get(item.subcategory)?.name, kindNames[item.kind], item.fee ? 'Transfer fee' : ''
     ].some(value => value?.toLowerCase().includes(query));
   });
 }
@@ -379,10 +381,11 @@ function openTransaction(id, kind = 'expense', date = day()) {
     return;
   }
   // Save against the versions visible when the editor opened so a sync can surface concurrent edits.
-  modal = { kind: 'transaction', id, parents: recordsOf('transaction', id), entry };
-  drawTransaction(entry ? { ...entry, amount: amountValue(entry.amount) } : {
-    kind, title: '', amount: '', account: '', to: '', category: '', subcategory: '', date, notes: ''
-  });
+  const transfer = entry?.fee ? {} : lastFeeCategory(operations, data);
+  modal = { kind: 'transaction', id, parents: recordsOf('transaction', id), entry, drafts: { expense: {}, income: {}, transfer } };
+  const fields = entry ? { ...entry, amount: amountValue(entry.amount), fee: amountValue(entry.fee) } :
+    { kind, title: '', amount: '', account: '', date, notes: '' };
+  drawTransaction(fields);
 }
 
 function subOptions(category, selected, original) {
@@ -446,20 +449,27 @@ async function makeSubscription() {
   openSubscription('', entry, originId);
 }
 
-function drawTransaction(fields) {
+function drawTransaction(values) {
+  const fields = { to: '', fee: '', category: '', subcategory: '', ...values, ...modal.drafts[values.kind] };
   const entry = modal.entry;
   const isTransfer = fields.kind === 'transfer';
   const makeRecurring = entry?.kind === 'expense' && !isSubscriptionCharge(entry.id) ?
     button('Make recurring', 'make-subscription', { type: 'quiet', symbol: 'repeat' }) : '';
   const accountOptions = (key, selected, previous) => optionPlaceholder(key, selected) +
     transactionAccounts(previous, isTransfer).map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), selected)).join('');
+  const original = entry?.kind === fields.kind ? entry : undefined;
   const categoryOptions = optionPlaceholder('Choose a category', fields.category) +
-    activeIncluding('category', entry?.category).map(cat => option(cat.id, cat.name + (cat.archived ? ' (archived)' : ''), fields.category)).join('');
-  const remainder = fields.kind === 'expense' ? '<label>Category<select name="category" required>' + categoryOptions +
-    '</select></label><label>Subcategory<select name="subcategory" required>' + subOptions(fields.category, fields.subcategory, entry?.subcategory) +
-    '</select></label><p class="help-wide" id="subcategory-help">' + (fields.category && !activeIncluding('subcategory', entry?.subcategory).some(sub => sub.category === fields.category) ?
-      'Add an active subcategory in Categories to use this category.' : '') + '</p>' :
-    fields.kind === 'transfer' ? '<label>To account<select name="to" required>' + accountOptions('Choose destination', fields.to, entry?.to) + '</select></label>' : '';
+    activeIncluding('category', original?.category).map(cat => option(cat.id, cat.name + (cat.archived ? ' (archived)' : ''), fields.category)).join('');
+  const categoryFields = '<label>' + (isTransfer ? 'Fee category' : 'Category') + '<select name="category" required>' + categoryOptions +
+    '</select></label><label>' + (isTransfer ? 'Fee subcategory' : 'Subcategory') + '<select name="subcategory" required>' +
+    subOptions(fields.category, fields.subcategory, original?.subcategory) + '</select></label><p class="help-wide" id="subcategory-help">' +
+    (fields.category && !activeIncluding('subcategory', original?.subcategory).some(sub => sub.category === fields.category) ?
+      'Add an active subcategory in Categories to use this category.' : '') + '</p>';
+  const destination = isTransfer ? '<label>To account<select name="to" required>' +
+    accountOptions('Choose destination', fields.to, entry?.to) + '</select></label>' : '';
+  const feeFields = isTransfer ? '<label>Transfer fee' + currencyInput('fee', fields.fee, false) + '</label>' +
+    '<p class="fee-summary">Total from source<strong id="transfer-total" aria-live="polite"></strong></p>' +
+    '<fieldset class="wide form-grid fee-categories" aria-label="Transfer fee category" hidden disabled>' + categoryFields + '</fieldset>' : '';
   const accountLabel = isTransfer ? 'From account' : 'Account';
   const dateMax = entry?.date && entry.date > day() ? entry.date : day();
   const accounts = transactionAccounts(entry?.account, isTransfer);
@@ -473,14 +483,28 @@ function drawTransaction(fields) {
     (fields.kind === 'income' ? 'e.g. Monthly salary' : fields.kind === 'transfer' ? 'e.g. Move to savings' : 'e.g. Weekly groceries') + '" value="' +
     escape(fields.title) + '"></label><label>Amount' + currencyInput('amount', fields.amount) + '</label><label>Date<input type="date" name="date" required max="' +
     dateMax + '" value="' + escape(fields.date) + '"></label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
-    accountOptions('Choose an account', account, entry?.account) + '</select></label>' + remainder + transferHelp + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
+    accountOptions('Choose an account', account, entry?.account) + '</select></label>' + destination + transferHelp +
+    (fields.kind === 'expense' ? categoryFields : feeFields) + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
     escape(fields.notes) + '</textarea></label></div>' + formActions(entry ? 'Save changes' : 'Add transaction', entry ?
       makeRecurring + button('Delete', 'delete-transaction', { type: 'danger-quiet', symbol: 'trash' }) : '') + '</form>', 'list');
+  if (isTransfer) updateTransferFee();
+}
+
+function updateTransferFee() {
+  const form = $('#transaction-form');
+  const amount = centsFromInput(form.elements.amount.value);
+  const fee = centsFromInput(form.elements.fee.value.trim() || '0');
+  const categories = form.querySelector('.fee-categories');
+  categories.hidden = categories.disabled = !(fee > 0);
+  $('#transfer-total').textContent = amount > 0 && fee !== null ? euros(amount + fee) : '—';
 }
 
 function cryptoTransferHelp(from, to) {
-  return [from, to].some(id => data.account.get(id)?.kind === cryptoAccountType) ?
-    'Use the actual amount paid or received. Update the holding quantity in Crypto after saving.' : '';
+  if (data.account.get(from)?.kind === cryptoAccountType) {
+    return 'Enter the amount received. Update the quantity in Crypto to include any fee paid from your holdings.';
+  }
+  return data.account.get(to)?.kind === cryptoAccountType ?
+    'Enter the purchase amount before fees. Update the holding quantity in Crypto after saving.' : '';
 }
 
 function openRecord(type, id, context = {}) {
@@ -531,7 +555,7 @@ function conflictDetail(variant) {
     const target = data.account.get(value.to)?.name;
     const sub = data.subcategory.get(value.subcategory)?.name;
     return [kindNames[value.kind] + ' · ' + euros(value.amount), displayDate(value.date), target ? account + ' → ' + target : account,
-      sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
+      value.fee ? 'Fee ' + euros(value.fee) : '', sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
   }
   if (variant.type === 'holding') {
     const account = data.account.get(value.cryptoAccount)?.name ?? (value.cryptoAccount ? 'Crypto account unavailable' : 'Unassigned');
@@ -740,7 +764,17 @@ const actions = {
     go('transactions');
   },
   'transaction-kind': el => {
-    drawTransaction({ ...formData('transaction-form'), kind: el.dataset.kind });
+    const { kind, account, amount, title, notes, date, to, fee } = formData('transaction-form');
+    if (kind === el.dataset.kind) return;
+    // Keep selections inside their own tab, including unsaved edits.
+    const draft = modal.drafts[kind];
+    if (kind === 'transfer') Object.assign(draft, { to: to ?? '', fee });
+    if (kind !== 'income') {
+      const fields = $('#transaction-form').elements;
+      draft.category = fields.category.value;
+      draft.subcategory = fields.subcategory.value;
+    }
+    drawTransaction({ kind: el.dataset.kind, account, amount, title, notes, date });
     dialog.querySelector('[data-kind="' + el.dataset.kind + '"]').focus();
   },
   'filter-type': el => {
@@ -763,7 +797,9 @@ const actions = {
   close: () => dialog.close(),
   'delete-transaction': () => {
     const { id, parents } = modal;
-    confirmDialog('Delete transaction?', 'This removes the movement from your balances and transaction list.', 'Delete transaction',
+    const message = modal.entry.fee ? 'This removes both the transfer and its fee.' :
+      'This removes the movement from your balances and transaction list.';
+    confirmDialog('Delete transaction?', message, 'Delete transaction',
       () => save('transaction', id, null, parents, 'Transaction deleted.'), 'trash');
   },
   'delete-account': () => {
@@ -838,6 +874,7 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('input', event => {
+  if (['amount', 'fee'].includes(event.target.name) && $('#transfer-total')) updateTransferFee();
   if (event.target.id === 'crypto-search') updateCryptoSearch();
   if (event.target.id === 'transaction-search') {
     filters.search = event.target.value;
@@ -881,8 +918,9 @@ document.addEventListener('change', event => {
   } else if (name === 'category' && modal?.kind === 'subscription') {
     dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.record?.terms.at(-1).subcategory);
   } else if (name === 'category' && modal?.kind === 'transaction') {
-    dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', modal.entry?.subcategory);
-    $('#subcategory-help').textContent = activeIncluding('subcategory', modal.entry?.subcategory).some(sub => sub.category === value) ?
+    const original = modal.entry?.kind === event.target.form.elements.kind.value ? modal.entry.subcategory : undefined;
+    dialog.querySelector('[name="subcategory"]').innerHTML = subOptions(value, '', original);
+    $('#subcategory-help').textContent = activeIncluding('subcategory', original).some(sub => sub.category === value) ?
       '' : 'Add an active subcategory in Categories to use this category.';
   }
 });
@@ -940,16 +978,20 @@ async function submitTransaction() {
   if (!form.title.trim()) throw new Error('Enter a description.');
   if (amount === null || amount <= 0) throw new Error('Enter a positive amount with up to two decimal places.');
   if (form.kind === 'transfer' && form.account === form.to) throw new Error('Choose a different destination account.');
+  const fee = form.kind === 'transfer' ? centsFromInput(form.fee.trim() || '0') : 0;
+  if (fee === null) throw new Error('Enter a non-negative fee with up to two decimal places.');
+  const categorized = form.kind === 'expense' || fee > 0;
   const fromCrypto = data.account.get(form.account)?.kind === cryptoAccountType;
   const toCrypto = data.account.get(form.to)?.kind === cryptoAccountType;
   if (fromCrypto && form.kind !== 'transfer') throw new Error('Choose a cash account for income or expenses.');
   if (fromCrypto && toCrypto) throw new Error('Choose a cash account for one side of the transfer.');
   const value = {
     title: form.title.trim(), kind: form.kind, amount, date: form.date, account: form.account,
-    to: form.kind === 'transfer' ? form.to : '', category: form.kind === 'expense' ? form.category : '',
-    subcategory: form.kind === 'expense' ? form.subcategory : '', notes: form.notes.trim()
+    to: form.kind === 'transfer' ? form.to : '', category: categorized ? form.category : '',
+    subcategory: categorized ? form.subcategory : '', notes: form.notes.trim()
   };
-  if (value.category && data.subcategory.get(value.subcategory)?.category !== value.category) {
+  if (fee) value.fee = fee;
+  if (categorized && (!value.category || data.subcategory.get(value.subcategory)?.category !== value.category)) {
     throw new Error('Choose a subcategory that belongs to the selected category.');
   }
   await save('transaction', modal.id || crypto.randomUUID(), value, modal.parents, modal.id ? 'Transaction updated.' : 'Transaction added.');

@@ -33,6 +33,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 
 - **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye buttons to reveal the total balance or a Savings account balance.
 - **Transactions** records expenses, income, and transfers. Use the floating **+** to add one from any screen. Search by description or note, or filter by type, account, category, and date.
+  In **Transfer**, the optional **Transfer fee** defaults to zero. A €100 transfer with a €1.50 fee debits €101.50 from the source account and credits €100 to the destination. Choose a category and subcategory for the fee. Milo remembers that choice for future transfer fees only. Edit the transfer to change or remove the fee.
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
 - **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
@@ -51,7 +52,7 @@ Subscriptions and edits to individual automatic charges are included in JSON bac
 
 1. In **Accounts → Add account**, choose **Crypto** and name the account after your broker or wallet.
 2. Open **Crypto → Add holding**. Choose a cryptocurrency from Kraken’s EUR catalog, select the Crypto account, and enter the exact **Quantity** from your broker. The **Total purchase cost** is optional and shows your estimated unrealized gain or loss.
-3. Keep any uninvested euros in a regular account. To record a purchase or sale from a tracked cash account, use **New transaction → Transfer** between the cash and Crypto accounts. Then update the holding quantity and cost in **Crypto**. The transfer adjusts your cash and stays out of income and expense totals.
+3. Keep any uninvested euros in a regular account. To record a purchase or sale from a tracked cash account, use **New transaction → Transfer** between the cash and Crypto accounts. Then update the holding quantity and cost in **Crypto**. Include any fee paid from a Crypto account when updating the quantity sold. Only the fee counts as spending.
 
 A Crypto account shows the market value of its holdings in **Accounts**. **Overview** adds cash and crypto once, including any unassigned holdings. A holding that already had a cash balance adjustment keeps it when assigned to a Crypto account. You can edit that adjustment from the holding’s **Existing cash balance adjustment**.
 
@@ -92,7 +93,7 @@ Milo saves your records in IndexedDB in the browser. Use the gear in the top bar
 
 Each browser origin has its own ledger storage. GitHub Pages projects under the same hostname share an origin. [Browser storage and origins](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy#cross-origin_data_storage_access)
 
-The JSON backup is plain text, stores amounts in cents, and can include revisions of deleted entries. Transfers change the two account balances without affecting income or expense totals. Archived accounts still contribute to the total balance.
+The JSON backup is plain text, stores amounts in cents, and can include revisions of deleted entries. Transfer fees appear as separate expenses in the CSV. The transferred amount stays out of income and expense totals. Archived accounts still contribute to the total balance.
 
 Update Milo on each device to sync or restore Crypto accounts and the holdings assigned to them.
 

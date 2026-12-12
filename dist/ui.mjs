@@ -1,5 +1,5 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { asDate, balances, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
+import { asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -192,6 +192,7 @@ export function transactionTable(entries, data) {
       const account = data.account.get(entry.account)?.name ?? 'Unknown account';
       const to = data.account.get(entry.to)?.name ?? 'Unknown account';
       const amount = (entry.kind === 'expense' ? '−' : entry.kind === 'income' ? '+' : '') + euros(entry.amount);
+      const fee = entry.fee ? '<small class="entry-fee">Fee ' + euros(entry.fee) + '</small>' : '';
       const where = entry.kind === 'transfer' ? account + ' → ' + to : account;
       const recurring = isSubscriptionCharge(entry.id) ? '<span class="recurring-mark" title="Subscription charge">' +
         icon('repeat', 13) + '<span class="sr-only">Subscription charge</span></span>' : '';
@@ -199,7 +200,7 @@ export function transactionTable(entries, data) {
         '">' + badge(cat.icon, cat.color) + '<span class="entry-text"><strong>' + escape(entry.title) + recurring + '</strong><small class="mobile-date">' +
         shortDate(entry.date) + ' · ' + escape(cat.sub || cat.name) + '</small></span></button></td><td><span class="tag ' + escape(cat.color) + '" title="' +
         escape(cat.name) + '">' + escape(cat.sub || cat.name) + '</span></td><td class="entry-account">' + escape(where) + '</td><td class="entry-date">' +
-        displayDate(entry.date) + '</td><td class="entry-amount ' + entry.kind + '">' + amount + '</td><td><button type="button" class="icon-button row-edit" title="Edit transaction" aria-label="Edit ' +
+        displayDate(entry.date) + '</td><td class="entry-amount ' + entry.kind + '">' + amount + fee + '</td><td><button type="button" class="icon-button row-edit" title="Edit transaction" aria-label="Edit ' +
         escape(entry.title) + '" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) + '">' + icon('chevron', 15) + '</button></td></tr>';
     }).join('') + '</tbody></table>';
 }
@@ -240,7 +241,7 @@ function spendingPanel(data, entries, total, selectedCategory) {
 export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', totalBalanceVisible = false, visibleAccountBalances, portfolio, cryptoVisible = false } = {}) {
   const entries = orderedTransactions(data);
   const range = rangeFor(period, undefined, payDay);
-  const scoped = inRange(entries, range);
+  const scoped = inRange(entries, range).map(cashFlowEntry).filter(Boolean);
   const { income, expense } = flow(scoped);
   const totalByAccount = portfolio?.accountValues ?? balances(data);
   const sortValue = item => totalByAccount.get(item.id) ?? Number.MIN_SAFE_INTEGER;
@@ -398,7 +399,7 @@ function calendarAmount(kind, amount) {
 
 export function calendarPage(data, selectedDate, today = day()) {
   const { start, end, days } = monthGrid(selectedDate);
-  const entries = inRange(orderedTransactions(data), { start, end }).filter(entry => entry.kind !== 'transfer');
+  const entries = inRange(orderedTransactions(data), { start, end }).map(cashFlowEntry).filter(Boolean);
   const dailyEntries = new Map();
   for (const entry of entries) {
     if (!dailyEntries.has(entry.date)) dailyEntries.set(entry.date, []);

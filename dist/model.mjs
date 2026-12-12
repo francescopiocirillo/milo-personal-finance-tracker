@@ -203,7 +203,8 @@ export function balances(data) {
   const totals = new Map([...data.account].filter(([, account]) => account.kind !== cryptoAccountType)
     .map(([id, account]) => [id, account.opening]));
   for (const entry of data.transaction.values()) {
-    if (totals.has(entry.account)) totals.set(entry.account, totals.get(entry.account) + (entry.kind === 'income' ? entry.amount : -entry.amount));
+    const change = entry.kind === 'income' ? entry.amount : -entry.amount - (entry.fee ?? 0);
+    if (totals.has(entry.account)) totals.set(entry.account, totals.get(entry.account) + change);
     if (entry.kind === 'transfer' && totals.has(entry.to)) totals.set(entry.to, totals.get(entry.to) + entry.amount);
   }
   return totals;
@@ -289,9 +290,32 @@ export function inRange(entries, { start, end }) {
   return entries.filter(item => item.date >= start && item.date <= end);
 }
 
+// Only the fee is spending. Keep the transfer ID so editing the expense opens the whole movement.
+export function cashFlowEntry(entry) {
+  if (entry.kind !== 'transfer') return entry;
+  if (!entry.fee) return null;
+  const { fee, ...movement } = entry;
+  return { ...movement, title: 'Transfer fee · ' + entry.title, kind: 'expense', amount: fee, to: '' };
+}
+
+export function lastFeeCategory(operations, data) {
+  let latest;
+  for (const op of operations) {
+    if (op.type !== 'transaction' || !op.value?.fee) continue;
+    if (!latest || op.at > latest.at || (op.at === latest.at && op.id > latest.id)) latest = op;
+  }
+  if (!latest) return {};
+  const { category, subcategory } = latest.value;
+  const group = data.category.get(category);
+  const sub = data.subcategory.get(subcategory);
+  if (!group || group.archived) return {};
+  return { category, subcategory: sub && !sub.archived && sub.category === category ? subcategory : '' };
+}
+
 export function flow(entries) {
   return entries.reduce((result, item) => {
-    if (item.kind !== 'transfer') result[item.kind] += item.amount;
+    const movement = cashFlowEntry(item);
+    if (movement) result[movement.kind] += movement.amount;
     return result;
   }, { expense: 0, income: 0 });
 }
@@ -327,7 +351,12 @@ export function movementCsv(data) {
     const account = data.account.get(item.account)?.name ?? '';
     rows.push([item.date, item.title, item.kind, item.kind === 'expense' ? -item.amount / 100 : item.amount / 100, 'EUR',
       item.kind === 'income' ? '' : account, item.kind === 'income' ? account : data.account.get(item.to)?.name ?? '',
-      data.category.get(item.category)?.name, data.subcategory.get(item.subcategory)?.name, item.notes, item.id]);
+      item.fee ? '' : data.category.get(item.category)?.name, item.fee ? '' : data.subcategory.get(item.subcategory)?.name, item.notes, item.id]);
+    if (item.fee) {
+      const fee = cashFlowEntry(item);
+      rows.push([fee.date, fee.title, fee.kind, -fee.amount / 100, 'EUR', account, '',
+        data.category.get(fee.category)?.name, data.subcategory.get(fee.subcategory)?.name, fee.notes, fee.id + '-fee']);
+    }
   }
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -351,12 +380,16 @@ function cleanOperation(op) {
   if (['account', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
   else if (op.type === 'transaction') {
+    const fee = v.fee === undefined ? 0 : v.fee;
+    if (!validAmount(fee) || fee < 0 || (fee && v.kind !== 'transfer')) throw invalidFormat();
+    const categorized = v.kind === 'expense' || fee > 0;
     if (!kinds.includes(v.kind) || !validAmount(v.amount) || v.amount <= 0 || !identifier(v.account) || !validRef(v.to) ||
       !validRef(v.category) || !validRef(v.subcategory) || !validDate(v.date) || !required(v.title, 120) || !bounded(v.notes, 2000) ||
-      (v.kind === 'expense' ? !v.category || !v.subcategory : v.category || v.subcategory) ||
+      (categorized ? !v.category || !v.subcategory : v.category || v.subcategory) ||
       (v.kind === 'transfer' ? !v.to || v.to === v.account : v.to)) throw invalidFormat();
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
+    if (fee) value.fee = fee;
   } else if (op.type === 'subscription') {
     if (op.record.length > 64 || (v.ended !== '' && !validSubscriptionDate(v.ended)) ||
       !Array.isArray(v.terms) || !v.terms.length) throw invalidFormat();
