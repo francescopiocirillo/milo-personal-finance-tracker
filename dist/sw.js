@@ -1,8 +1,10 @@
-const CACHE = 'ledger-shell-v18';
+const CACHE = 'ledger-shell-v19';
 const shell = ['./index.html', './style.css', './app.mjs', './ui.mjs', './model.mjs', './store.mjs', './drive.mjs', './investments.mjs',
   './manifest.webmanifest', './icons/ledger.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/maskable-512.png'];
 const absolute = path => new URL(path, self.registration.scope).href;
 const paths = new Set(shell.map(absolute));
+const index = absolute('./index.html');
+const entryPaths = new Set([absolute('./'), index].map(url => new URL(url).pathname));
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(async cache => {
@@ -19,13 +21,16 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  if (request.mode === 'navigate') {
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  // Open the installed shell immediately, even when the network is slow to report a failure.
+  // The worker installation updates this HTML and its assets together.
+  const isEntry = request.mode === 'navigate' && entryPaths.has(url.pathname);
+  if (isEntry || paths.has(request.url)) {
     event.respondWith((async () => {
-      try { return await fetch(request); }
-      catch { return (await caches.match(absolute('./index.html'), { cacheName: CACHE })) ?? Response.error(); }
+      const cached = await caches.match(isEntry ? index : request, { cacheName: CACHE });
+      return cached ?? fetch(request);
     })());
-  } else if (paths.has(request.url)) {
-    event.respondWith((async () => (await caches.match(request, { cacheName: CACHE })) ?? fetch(request))());
   }
 });
