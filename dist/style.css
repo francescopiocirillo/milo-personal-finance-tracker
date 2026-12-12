@@ -119,7 +119,7 @@ main > .page-heading:first-child { margin-top: .72rem; }
 .button {
   display: inline-flex; gap: .46rem; align-items: center; justify-content: center; text-decoration: none;
   border: 1px solid transparent; border-radius: 7px; padding: .55rem .78rem;
-  font-size: .84rem; font-weight: 630; line-height: 1.15; min-height: 37px;
+  font-size: .84rem; font-weight: 630; line-height: 1.15; min-height: 37px; transition: background .15s, border-color .15s;
   white-space: nowrap;
 }
 .primary { background: var(--green-dark); color: #f4f9f2; border-color: var(--green-dark); }
@@ -128,6 +128,7 @@ main > .page-heading:first-child { margin-top: .72rem; }
   position: fixed; z-index: 4; bottom: var(--quick-add-bottom); right: calc(1.25rem + env(safe-area-inset-right));
   display: grid; place-items: center; width: var(--quick-add-size); height: var(--quick-add-size); padding: 0;
   border: 1px solid var(--green-dark); border-radius: 50%; box-shadow: 0 5px 16px #233e3140;
+  transition: background .15s, box-shadow .15s;
 }
 .quick-add:hover { box-shadow: 0 6px 19px #233e3150; }
 .secondary { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
@@ -344,8 +345,6 @@ dialog {
   border: 1px solid var(--line-strong); border-radius: 13px; background: var(--paper); color: var(--ink);
   box-shadow: 0 18px 70px #14271e38;
 }
-/* Keep the type selector in place as transfer and fee fields appear. */
-dialog:has(#transaction-form) { margin-block-start: max(5dvh, 50dvh - 360px); }
 dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .dialog-inner { padding: 1.1rem 1.2rem 1.15rem; }
 .dialog-heading { display: flex; gap: .62rem; align-items: start; margin-bottom: 1rem; }
@@ -488,47 +487,6 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .period-control > svg { left: .4rem; width: 15px; }
   .dialog-inner { padding: .85rem; }
 }
-
-/* Keep the reading area still. Feedback belongs to the control or confirmation. */
-.primary:active:not(:disabled, [aria-disabled="true"]) {
-  background-color: #182e23;
-  border-color: #182e23;
-  box-shadow: inset 0 1px 3px #10211940;
-}
-:is(.secondary, .quiet, .icon-button, .tab):active:not(:disabled, [aria-disabled="true"]) {
-  background-color: #e2eadc;
-}
-.toast-success svg { color: #c9e6ae; stroke-width: 2.4; }
-
-@keyframes select-tab {
-  from { background-color: #e2eadc; border-color: #d3dec9; }
-}
-@keyframes confirm-save {
-  from { stroke-dashoffset: 22; }
-  to { stroke-dashoffset: 0; }
-}
-@keyframes fade-in {
-  from { opacity: 0; }
-}
-@keyframes fade-out {
-  to { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .button, .quick-add, .icon-button, .nav-link, .account-row, .sub-item, .calendar-day, .spend-row {
-    transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
-  }
-  :is(.button, .quick-add, .icon-button):active { transition-duration: 0s; }
-  .tab-selected { animation: select-tab 140ms ease-out; }
-  .toast {
-    animation: fade-in 100ms ease-out, fade-out 140ms ease-in calc(var(--lifetime) - 140ms) forwards;
-  }
-  .toast-success path {
-    stroke-dasharray: 22;
-    animation: confirm-save 190ms ease-out;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
@@ -540,9 +498,9 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .donut { position: relative; width: 100%; max-width: 185px; aspect-ratio: 1; margin: auto; }
 .donut svg { width: 100%; height: 100%; fill: none; stroke-width: 11px; }
 .spend-ring { stroke: #edf0e7; }
-.spend-slice { cursor: pointer; transition: opacity .12s ease-out; }
+.spend-slice { cursor: pointer; transition: stroke-width .15s, opacity .15s; }
 .donut.has-selection .spend-slice:not(.selected) { opacity: .43; }
-.donut:not(.has-selection) .spend-slice:hover { opacity: .8; }
+.spend-slice:is(:hover, .selected) { stroke-width: 13px; opacity: 1; }
 .donut-label {
   position: absolute; inset: 20% 17%; display: flex; flex-direction: column; justify-content: center;
   gap: .18rem; text-align: center; pointer-events: none; line-height: 1.15; overflow-wrap: anywhere;

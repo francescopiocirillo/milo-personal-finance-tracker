@@ -89,7 +89,7 @@ function driveShortcut(online, { configured, connected, busy }) {
     connected ? 'Sync Google Drive now' : 'Connect Google Drive';
   return '<button type="button" class="icon-button drive-shortcut' + (connected ? ' connected' : '') + '" id="drive-shortcut" ' +
     'data-action="' + (connected ? 'sync' : 'connect') + '" aria-label="' + label + '" title="' + label + '"' +
-    (busy ? ' aria-busy="true"' : '') + (!online || busy ? ' aria-disabled="true"' : '') + '>' + icon(connected ? 'refresh' : 'cloud', 22) + '</button>';
+    (!online || busy ? ' aria-disabled="true"' : '') + '>' + icon(connected ? 'refresh' : 'cloud', 22) + '</button>';
 }
 
 export function chrome(page, demo, driveLine, online, drive = {}) {
@@ -326,7 +326,7 @@ export function cryptoPage(portfolio, accounts, visible, prices) {
   if (!portfolio.positions.length) return heading + '<section class="panel">' +
     empty('coins', 'No holdings yet', 'Add Bitcoin, Ethereum, or another crypto with a EUR market on Kraken.', add) + '</section>';
   const refresh = button('Refresh prices', 'crypto-refresh', {
-    symbol: 'refresh', attrs: !prices.online ? 'disabled' : prices.busy ? 'aria-disabled="true" aria-busy="true"' : ''
+    symbol: 'refresh', attrs: !prices.online ? 'disabled' : prices.busy ? 'aria-disabled="true"' : ''
   });
   return heading + '<section class="panel investment-summary"><div class="panel-heading"><div><h2>Portfolio value</h2>' +
     '<p role="status">' + escape(priceStatus(portfolio, prices)) + '</p></div><div class="portfolio-tools">' +
@@ -532,8 +532,8 @@ function applePaySettings(accounts, autoCategorizeApplePay) {
 
 export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [], autoCategorizeApplePay = false }) {
   const disconnect = button('Disconnect', 'disconnect');
-  const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled aria-busy="true"' : '' }) + disconnect : clientId ?
-    button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled aria-busy="true"' : '' }) : '';
+  const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) + disconnect : clientId ?
+    button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) : '';
   return pageHeading('Settings', 'Manage your data, backups, and device access.') +
     '<div class="settings-grid"><section id="drive-settings" class="panel settings-panel"><div class="panel-heading"><div><h2>Google Drive sync</h2><p>Keep this ledger in sync across your devices.</p></div>' +
     '<span class="status-chip' + (connected ? ' live' : '') + '">' + escape(demo ? 'Sample workspace' : driveLine) + '</span></div>' +

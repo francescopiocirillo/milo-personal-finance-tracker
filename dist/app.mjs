@@ -153,21 +153,12 @@ function selectCalendarDate(date, focus) {
   main.querySelector(focus)?.focus({ preventScroll: true });
 }
 
-// The tabs are rebuilt with the form or list. Highlight only an explicit selection.
-function focusSelectedTab(container) {
-  const tab = container.querySelector('.tab[aria-pressed="true"]');
-  tab.classList.add('tab-selected');
-  tab.focus({ preventScroll: true });
-}
-
-function toast(message, symbol = 'info') {
+function toast(message) {
   const item = document.createElement('div');
-  item.className = symbol === 'check' ? 'toast toast-success' : 'toast';
-  item.innerHTML = icon(symbol, 17) + '<span>' + escape(message) + '</span>';
-  const lifetime = 4800;
-  item.style.setProperty('--lifetime', lifetime + 'ms');
+  item.className = 'toast';
+  item.innerHTML = icon('info', 17) + '<span>' + escape(message) + '</span>';
   $('#toasts').append(item);
-  setTimeout(() => item.remove(), lifetime);
+  setTimeout(() => item.remove(), 4800);
 }
 
 function report(error) {
@@ -223,7 +214,7 @@ async function save(type, id, value, parents, message) {
   channel?.postMessage({ store });
   if (store === 'personal' && connected()) scheduleSync();
   if (dialog.open) dialog.close();
-  toast(message, 'check');
+  toast(message);
 }
 
 function recordsOf(type, id) {
@@ -690,7 +681,7 @@ async function runSync(manual = false) {
     binding = result.binding;
     lastSync = result.at;
     channel?.postMessage({ store: 'personal' });
-    if (manual) toast('Google Drive is up to date.', 'check');
+    if (manual) toast('Google Drive is up to date.');
   } catch (error) {
     if (error.code === 401 || !binding) token = undefined;
     driveError = error.message;
@@ -784,15 +775,14 @@ const actions = {
       draft.subcategory = fields.subcategory.value;
     }
     drawTransaction({ kind: el.dataset.kind, account, amount, title, notes, date });
-    focusSelectedTab(dialog);
+    dialog.querySelector('[data-kind="' + el.dataset.kind + '"]').focus();
   },
   'filter-type': el => {
-    if (filters.kind === el.dataset.kind && listPage === 0) return;
     filters.kind = el.dataset.kind;
     if (filters.kind === 'income' || filters.kind === 'transfer') filters.category = '';
     listPage = 0;
     render();
-    focusSelectedTab(main);
+    main.querySelector('[data-action="filter-type"][aria-pressed="true"]').focus();
   },
   'clear-filters': () => {
     filters = defaultFilters();
@@ -830,12 +820,12 @@ const actions = {
     const sample = demo && page === 'transactions';
     const exportData = demo && !sample ? viewOf([...seedOps, ...await read(db, 'personal')]) : data;
     download(movementCsv(exportData), 'milo-' + (sample ? 'sample-' : '') + 'transactions-' + day() + '.csv', 'text/csv;charset=utf-8');
-    toast('CSV downloaded.', 'check');
+    toast('CSV downloaded.');
   },
   backup: async () => {
     const operations = await read(db, 'personal');
     download(JSON.stringify(backup(operations, cryptoQuotes), null, 2), 'milo-backup-' + day() + '.json', 'application/json');
-    toast('Personal backup downloaded.', 'check');
+    toast('Personal backup downloaded.');
   },
   import: () => $('#backup-picker').click(),
   conflicts: openConflicts,
@@ -861,7 +851,7 @@ const actions = {
   },
   'copy-apple-pay-account': async el => {
     await navigator.clipboard.writeText(el.dataset.id);
-    toast('Account ID copied.', 'check');
+    toast('Account ID copied.');
   },
   connect,
   sync: () => runSync(true),
