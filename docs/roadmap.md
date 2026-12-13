@@ -16,3 +16,9 @@ Once my Buy Me a Coffee page is live, add a support link beneath **Open Milo on 
 - Track money I owe and money others owe me, with the original amount, outstanding balance, and upcoming repayment dates.
 - Record instalments, partial repayments, and early payoffs. Link them to existing transactions so each payment is counted once.
 - Show principal repaid, interest, and fees, and let me see what is due next across all active loans.
+
+## Investments
+
+- Add an Investments section alongside Crypto to track holdings such as ETFs, stocks, and bonds.
+- Show how much I invested, what my holdings are worth today, and how much I’ve gained or lost. Update market prices automatically when available.
+- Link purchases and sales to account transactions so each investment counts once in my total balance.
