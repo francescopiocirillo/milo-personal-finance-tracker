@@ -161,7 +161,7 @@ function chart(data, range) {
 
 function accountRow(item, totals, { large = false, balanceVisible = false } = {}) {
   const isCrypto = item.kind === cryptoAccountType;
-  const privateBalance = item.kind === 'Savings' || isCrypto;
+  const privateBalance = item.kind === 'Checking' || item.kind === 'Savings' || isCrypto;
   const cents = totals.get(item.id);
   const amount = balanceAmount(cents, privateBalance && !balanceVisible);
   const detail = isCrypto ? (cents === null ? ' · Waiting for prices' : ' · Market value') : '';

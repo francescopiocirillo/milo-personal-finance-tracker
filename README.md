@@ -31,7 +31,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 
 ## What it does
 
-- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye next to **Total balance** to show or hide all three summary amounts together. Each Savings account has its own eye button.
+- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye next to **Total balance** to show or hide all three summary amounts together. Checking and Savings balances start hidden. Use the eye next to each account in **Overview** or **Accounts** to reveal its balance.
 - **Transactions** records expenses, income, and transfers. Use the floating **+** to add one from any screen. Search by description or note, or filter by type, account, category, and date.
   In **Transfer**, the optional **Transfer fee** defaults to zero. A €100 transfer with a €1.50 fee debits €101.50 from the source account and credits €100 to the destination. Choose a category and subcategory for the fee. Milo remembers that choice for future transfer fees only. Edit the transfer to change or remove the fee.
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
