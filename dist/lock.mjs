@@ -93,6 +93,32 @@ function field(name, label) {
 const titles = { setup: 'Set PIN', change: 'Change PIN', disable: 'Turn off PIN', unlock: 'Unlock Milo',
   enable: 'Set up biometric unlock', remove: 'Turn off biometric unlock', enroll: 'Create passkey' };
 
+function styleUnlock(form, keypad) {
+  panel.classList.add('mobile-unlock');
+  const title = form.querySelector('h2');
+  title.innerHTML = '<img src="./icons/ledger.svg" width="72" height="72" alt="Milo">Welcome back';
+  const icon = path => '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+  const erase = keypad.querySelector('[data-key="Delete"]');
+  erase.setAttribute('aria-label', 'Delete');
+  erase.innerHTML = icon('M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7z M12 9l6 6m0-6-6 6');
+  const passkey = form.querySelector('[data-passkey]');
+  const clear = keypad.querySelector('[data-key="Clear"]');
+  if (passkey) {
+    passkey.className = '';
+    passkey.setAttribute('aria-label', 'Unlock with passkey');
+    passkey.innerHTML = icon('M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M8 9v1m8-1v1m-4-1v4h-1m-3 2q4 4 8 0');
+    clear.before(passkey);
+  }
+  form.insertAdjacentHTML('beforeend', '<details class="pin-help"><summary>Forgot your PIN?</summary>' +
+    '<p>Milo cannot recover your PIN. ' + (passkey ? 'Try your passkey. ' : '') +
+    'Check for a recent backup or a synced copy on another device before clearing any app data.</p></details>');
+  return length => {
+    clear.hidden = Boolean(passkey) && !length;
+    if (passkey) passkey.hidden = length > 0;
+    return passkey ? 'Use your passkey or enter your PIN' : 'Enter your six-digit PIN to unlock Milo';
+  };
+}
+
 // Keep PINs in the same form as desktop, but never focus a native input on mobile.
 function installKeypad(form, unlock) {
   const inputs = [...form.querySelectorAll('input')];
@@ -115,11 +141,12 @@ function installKeypad(form, unlock) {
   display.innerHTML = '<strong></strong><div class="pin-dots" aria-hidden="true">' + '<i></i>'.repeat(6) + '</div>';
   error.before(display);
   error.after(keypad);
+  const updateUnlock = unlock && styleUnlock(form, keypad);
   let index = 0;
   function paint() {
     const length = inputs[index].value.length;
     display.firstElementChild.textContent = labels[index] + ' · ' + (index + 1) + '/' + inputs.length;
-    if (inputs.length === 1) display.firstElementChild.textContent = labels[index];
+    if (inputs.length === 1) display.firstElementChild.textContent = updateUnlock ? updateUnlock(length) : labels[index];
     display.setAttribute('aria-label', labels[index] + ', ' + length + ' of 6 digits');
     display.querySelectorAll('i').forEach((dot, i) => dot.classList.toggle('filled', i < length));
     submit.disabled = inputs.some(input => input.value.length !== 6);
@@ -160,6 +187,7 @@ function installKeypad(form, unlock) {
 }
 
 function show(mode) {
+  panel.classList.remove('mobile-unlock');
   const setting = mode === 'setup' || mode === 'change';
   const hint = {
     setup: 'Keep a backup and remember your PIN. This screen lock does not encrypt data. Milo cannot recover a forgotten PIN.',
@@ -253,6 +281,7 @@ async function processForm(form, mode, usePasskey) {
 function closePanel() {
   locked = false;
   document.body.classList.remove('locked');
+  panel.classList.remove('mobile-unlock');
   panel.close();
   panel.replaceChildren();
 }

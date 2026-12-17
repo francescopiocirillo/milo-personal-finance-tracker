@@ -717,3 +717,39 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
   .pin-dots { margin: .55rem 0 .2rem; }
   .pin-keys { gap: .3rem; }
 }
+
+/* The mobile lock fills the viewport, including the space around the safe area. */
+#app-lock.mobile-unlock, #app-lock.mobile-unlock::backdrop {
+  background: #263930; color: var(--paper);
+}
+#app-lock.mobile-unlock {
+  inset: 0; margin: 0; width: 100%; max-width: none; height: 100dvh; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none; overscroll-behavior: contain;
+}
+#app-lock.mobile-unlock form {
+  width: min(100%, 410px); min-height: 100%; margin: auto; align-content: center;
+  padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom)); gap: 0;
+}
+#app-lock.mobile-unlock h2 { font-size: clamp(2rem, 5dvh, 2.6rem); margin: 0 0 .7rem; }
+.mobile-unlock h2 img { display: block; margin: 0 auto 1rem; width: auto; height: clamp(52px, 10dvh, 86px); }
+.mobile-unlock [role="status"] strong { font: 400 .96rem/1.4 var(--sans); color: #e0e9df; }
+.mobile-unlock .pin-dots { gap: 1rem; margin: clamp(1.2rem, 4dvh, 2.3rem) 0 0; }
+.mobile-unlock .pin-dots i { border: 2px solid #b9cbb8; width: .9rem; height: .9rem; }
+.mobile-unlock .pin-dots .filled { background: var(--green-soft); border-color: var(--green-soft); }
+#app-lock.mobile-unlock .form-error { background: none; border: 0; color: #ffcebb; padding: .6rem 0 0; }
+.mobile-unlock .pin-keys { justify-items: center; margin-top: clamp(1.35rem, 5dvh, 3rem); gap: clamp(.55rem, 2dvh, 1.15rem) 0; }
+.mobile-unlock .pin-keys button {
+  display: grid; place-items: center; width: clamp(48px, 8dvh, 70px); height: auto; aspect-ratio: 1;
+  border: 0; border-radius: 50%; padding: 0; color: var(--paper); background: #ffffff19;
+  font: 500 1.55rem var(--sans); font-variant-numeric: tabular-nums;
+}
+.mobile-unlock .pin-keys button:is([data-passkey],[data-key="Delete"],[data-key="Clear"]) {
+  color: var(--green-soft); background: transparent; font-size: .9rem;
+}
+.mobile-unlock svg { pointer-events: none; }
+#app-lock.mobile-unlock .pin-keys button:active { color: var(--sidebar); background: var(--green-soft); }
+.mobile-unlock :focus-visible { outline: 2px solid var(--green-soft); outline-offset: 3px; }
+.pin-help { margin-top: clamp(.75rem, 3dvh, 2rem); color: var(--green-soft); font-size: .9rem; }
+.pin-help summary { cursor: pointer; list-style: none; line-height: 44px; font-weight: 600; }
+.pin-help summary::-webkit-details-marker { display: none; }
+.pin-help p { margin: 0 auto; max-width: 32ch; line-height: 1.45; }
