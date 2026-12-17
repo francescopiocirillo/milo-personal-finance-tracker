@@ -1,5 +1,5 @@
-const CACHE = 'ledger-shell-v25';
-const shell = ['./index.html', './style.css', './app.mjs', './ui.mjs', './model.mjs', './store.mjs', './drive.mjs', './investments.mjs',
+const CACHE = 'ledger-shell-v26';
+const shell = ['./index.html', './style.css', './app.mjs', './lock.mjs', './passkey.mjs', './ui.mjs', './model.mjs', './store.mjs', './drive.mjs', './investments.mjs',
   './manifest.webmanifest', './icons/ledger.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/maskable-512.png'];
 const absolute = path => new URL(path, self.registration.scope).href;
 const paths = new Set(shell.map(absolute));

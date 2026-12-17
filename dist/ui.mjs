@@ -532,7 +532,7 @@ function applePaySettings(accounts, autoCategorizeApplePay) {
     '<details class="setup"><summary>Account IDs for Shortcuts</summary>' + accountRows + '</details></div></section>';
 }
 
-export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [], autoCategorizeApplePay = false }) {
+export function settingsPage({ appLock = '', demo, clientId, binding, driveLine, lastSync, syncBusy, connected, driveError, conflicts, installed, origin, accounts = [], autoCategorizeApplePay = false }) {
   const disconnect = button('Disconnect', 'disconnect');
   const driveActions = connected ? button(syncBusy ? 'Syncing…' : 'Sync now', 'sync', { symbol: 'refresh', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) + disconnect : clientId ?
     button('Connect Google Drive', 'connect', { symbol: 'cloud', type: 'primary', attrs: syncBusy ? 'disabled' : '' }) : '';
@@ -552,7 +552,7 @@ export function settingsPage({ demo, clientId, binding, driveLine, lastSync, syn
       '<label>OAuth client ID<input name="client" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="…apps.googleusercontent.com" value="' +
       escape(clientId) + '"' + (binding ? ' readonly' : ' required') + '></label>' + (binding ? '' : '<button type="submit" class="button secondary">Save client ID</button>') +
       '</form><p class="help">Sync runs while Milo is open and connected. Reconnect after the Google session expires. Keep a JSON backup for independent access to your data.</p></details></div>') + '</section>' +
-    applePaySettings(accounts, autoCategorizeApplePay) +
+    appLock + applePaySettings(accounts, autoCategorizeApplePay) +
     '<section class="panel settings-panel"><div class="panel-heading"><div><h2>Data and backups</h2><p>Keep a copy of your ledger in open formats.</p></div></div>' +
     settingRow('download', 'Export transactions', 'Download a CSV for Excel, Numbers, or a text editor.', button('Export CSV', 'csv')) +
     settingRow('archive', 'Download full backup', 'Save the personal ledger, its opening balances, and its change history as JSON.', button('Download JSON', 'backup')) +

@@ -682,3 +682,16 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .subscription-charge { grid-column: 2; text-align: left; }
   .subscription-row .button { grid-column: 3; grid-row: 1 / span 2; }
 }
+
+/* The lock also covers open editors and the app switcher snapshot. */
+body.locked > :not(#app-lock) { visibility: hidden !important; }
+body.locked { overflow: hidden; }
+body.locked #app-lock::backdrop { background: var(--canvas); }
+#app-lock { max-width: min(360px, calc(100% - 2rem)); }
+#app-lock form { display: grid; gap: .9rem; padding: 1.4rem; }
+#app-lock h2 { font: 400 1.9rem/1.1 var(--serif); letter-spacing: -.04em; }
+#app-lock label { display: grid; gap: .35rem; font-size: .85rem; font-weight: 600; }
+#app-lock input { padding: .65rem; font-size: 1.2rem; letter-spacing: .45em; text-align: center; }
+#app-lock button { min-height: 44px; }
+#app-lock .help, #app-lock .form-error { margin: 0; }
+.lock-actions { padding: .35rem 1rem .75rem; }

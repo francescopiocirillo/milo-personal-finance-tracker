@@ -1,3 +1,4 @@
+import { initLock, lockSettings } from './lock.mjs';
 import { accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
@@ -92,7 +93,7 @@ function render() {
       online: navigator.onLine, busy: Boolean(quoteRequest), error: quoteError
     }),
     accounts: () => accountsPage(data, portfolio.accountValues, visibleAccountBalances), categories: () => categoriesPage(data),
-    settings: () => settingsPage({ demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
+    settings: () => settingsPage({ appLock: lockSettings(), demo, clientId, binding, driveLine: driveLine(), lastSync, syncBusy, connected: connected(),
       driveError, conflicts: data.conflicts.length, installed: installed(), origin: location.origin,
       accounts: demo ? [] : transactionAccounts(), autoCategorizeApplePay })
   };
@@ -868,7 +869,7 @@ const actions = {
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   const action = actions[target?.dataset.action];
-  if (!db || !action || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
+  if (!db || $('#app-lock').open || !action || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
   event.preventDefault();
   Promise.resolve().then(() => action(target)).catch(report);
 });
@@ -1078,7 +1079,7 @@ dialog.addEventListener('close', () => {
 });
 
 document.addEventListener('keydown', event => {
-  if (!db || dialog.open || event.altKey || event.ctrlKey || event.metaKey ||
+  if (!db || dialog.open || $('#app-lock').open || event.altKey || event.ctrlKey || event.metaKey ||
     event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   const calendarOffset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
   if (calendarOffset && event.target.matches?.('.calendar-day')) {
@@ -1126,6 +1127,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function init() {
   db = await openLedger();
+  await initLock(db, () => { if (data && page === 'settings') render(); });
   const [savedAnchor, sample, savedClientId, savedBinding, savedSync, preferences, savedAutoCategories, savedCatalog, savedQuotes] = await Promise.all(
     ['anchor', 'sample', 'metaClient', 'driveBinding', 'lastSync', 'overviewPreferences', applePayPreferenceKey, 'cryptoCatalog', 'cryptoQuotes'].map(key => read(db, 'meta', key))
   );

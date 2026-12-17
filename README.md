@@ -81,6 +81,14 @@ To start your own ledger, choose **Use my data** if the sample workspace appears
 | **macOS** | In Safari, choose **Share → Add to Dock**. [Apple guide](https://support.apple.com/guide/safari/ibrw9e991864/mac) |
 | **Windows** | In Edge, select the install icon in the address bar. You can also use Chrome’s app installation option. [Edge guide](https://learn.microsoft.com/microsoft-edge/progressive-web-apps/ux) |
 
+## App lock
+
+Open **Settings → App lock → Set PIN** and confirm six digits. Milo locks at startup and when you leave it. Use **Lock now** to lock immediately. Each installation has its own lock. Keep your PIN and a current backup somewhere safe. Changing or removing the PIN requires the current PIN.
+
+On a compatible iPhone, choose **Set up Face ID**, enter your Milo PIN and tap **Create passkey**. At the lock screen choose **Use Face ID** or enter the PIN. iOS controls verification and may offer Touch ID or the device passcode. Your passkey provider may sync the passkey. Turning it off in Milo removes the local link.
+
+This is a local screen lock. It does not encrypt IndexedDB, Drive data or exported files. The PIN verifier and passkey registration stay out of Milo backups and Drive sync.
+
 ## Data and backups
 
 Milo saves your records in IndexedDB in the browser. Use the gear in the top bar to open **Settings**, then look under **Data and backups**.
