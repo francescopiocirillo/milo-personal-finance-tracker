@@ -85,7 +85,9 @@ To start your own ledger, choose **Use my data** if the sample workspace appears
 
 Open **Settings → App lock → Set PIN** and confirm six digits. Milo locks at startup and when you leave it. Use **Lock now** to lock immediately. Each installation has its own lock. Keep your PIN and a current backup somewhere safe. Changing or removing the PIN requires the current PIN.
 
-After setting a PIN, choose **Set up biometric unlock**, confirm your Milo PIN and select **Create passkey**. This option appears when your browser supports a built-in WebAuthn authenticator over HTTPS or localhost. At the lock screen, choose **Unlock with passkey** or enter your Milo PIN.
+After setting a PIN, choose **Set up biometric unlock**, confirm your Milo PIN and select **Create passkey**. This option appears when your browser supports a built-in WebAuthn authenticator over HTTPS or localhost. With a passkey enabled, Milo tries to unlock once on launch and when returning from the background. If your browser requires a tap or you cancel, choose **Unlock with passkey** or enter your Milo PIN. **Lock now** always waits for you.
+
+On mobile, use the built-in keypad. The sixth digit submits your PIN at unlock. During setup, the keypad moves to the next field automatically. **Delete** removes one digit and **Clear** starts over.
 
 | Device | Possible verification methods |
 |---|---|

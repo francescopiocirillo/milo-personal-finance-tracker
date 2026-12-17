@@ -695,3 +695,25 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 #app-lock button { min-height: 44px; }
 #app-lock .help, #app-lock .form-error { margin: 0; }
 .lock-actions { padding: .35rem 1rem .75rem; }
+
+#app-lock .with-keypad { text-align: center; gap: .75rem; padding: 1.15rem; }
+#app-lock [hidden] { display: none; }
+.with-keypad [role="status"] { font-size: .88rem; color: var(--muted); }
+.pin-dots { display: flex; justify-content: center; gap: .9rem; margin: 1rem 0 .45rem; }
+.pin-dots i { width: .82rem; height: .82rem; border: 1.5px solid var(--green); border-radius: 50%; }
+.pin-dots .filled { background: var(--green); }
+.pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.pin-keys button {
+  border-radius: 14px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink);
+  height: clamp(44px, 7.3dvh, 62px); font: 500 1.5rem var(--sans); touch-action: manipulation;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.pin-keys button:is([data-key="Clear"], [data-key="Delete"]) {
+  background: transparent; border-color: transparent; font-size: .86rem; color: var(--green);
+}
+#app-lock .pin-keys button:active { background: var(--green-soft); }
+@media (max-height: 700px) {
+  #app-lock .with-keypad { gap: .4rem; padding: .8rem; }
+  .pin-dots { margin: .55rem 0 .2rem; }
+  .pin-keys { gap: .3rem; }
+}
