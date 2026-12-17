@@ -736,8 +736,13 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 .mobile-unlock .pin-dots { gap: 1rem; margin: clamp(1.2rem, 4dvh, 2.3rem) 0 0; }
 .mobile-unlock .pin-dots i { border: 2px solid #b9cbb8; width: .9rem; height: .9rem; }
 .mobile-unlock .pin-dots .filled { background: var(--green-soft); border-color: var(--green-soft); }
-#app-lock.mobile-unlock .form-error { background: none; border: 0; color: #ffcebb; padding: .6rem 0 0; }
-.mobile-unlock .pin-keys { justify-items: center; margin-top: clamp(1.35rem, 5dvh, 3rem); gap: clamp(.55rem, 2dvh, 1.15rem) 0; }
+/* Reserve two lines even when the alert is empty. Long system errors scroll inside it. */
+#app-lock .with-keypad .form-error {
+  display: grid; align-content: safe center; height: 2.8em; overflow: auto; overflow-wrap: anywhere;
+  background: none; border: 0; padding: 0; border-radius: 0;
+}
+#app-lock.mobile-unlock .form-error { color: #ffcebb; margin-block: .45rem; }
+.mobile-unlock .pin-keys { justify-items: center; gap: clamp(.55rem, 2dvh, 1.15rem) 0; }
 .mobile-unlock .pin-keys button {
   display: grid; place-items: center; width: clamp(48px, 8dvh, 70px); height: auto; aspect-ratio: 1;
   border: 0; border-radius: 50%; padding: 0; color: var(--paper); background: #ffffff19;

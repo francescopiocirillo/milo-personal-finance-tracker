@@ -139,6 +139,8 @@ function installKeypad(form, unlock) {
   const display = document.createElement('div');
   display.setAttribute('role', 'status');
   display.innerHTML = '<strong></strong><div class="pin-dots" aria-hidden="true">' + '<i></i>'.repeat(6) + '</div>';
+  // Keep the live region mounted so feedback never moves the keys under a finger.
+  error.hidden = false;
   error.before(display);
   error.after(keypad);
   const updateUnlock = unlock && styleUnlock(form, keypad);
@@ -153,7 +155,7 @@ function installKeypad(form, unlock) {
   }
   function press(key) {
     if (form.hasAttribute('aria-busy')) return;
-    error.hidden = true;
+    error.textContent = '';
     if (key === 'Clear') {
       index = 0;
       inputs.forEach(input => input.value = '');
@@ -216,12 +218,13 @@ function show(mode) {
     if (form.hasAttribute('aria-busy')) return;
     if (!usePasskey && [...form.querySelectorAll('input')].some(input => !/^[0-9]{6}$/.test(input.value))) return;
     const error = form.querySelector('[role="alert"]');
-    error.hidden = true;
+    error.textContent = '';
+    error.hidden = !resetPad;
     form.setAttribute('aria-busy', 'true');
     try {
       await processForm(form, mode, usePasskey);
     } catch (reason) {
-      error.textContent = usePasskey || mode === 'enroll' ? 'Passkey verification failed or was cancelled. Try again or use your PIN.' : reason.message;
+      error.textContent = usePasskey || mode === 'enroll' ? 'Passkey unavailable or cancelled. Try again or use your PIN.' : reason.message;
       error.hidden = false;
       if (resetPad) resetPad();
       else form.querySelector('input')?.select();
