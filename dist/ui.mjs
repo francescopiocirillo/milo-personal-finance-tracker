@@ -126,10 +126,10 @@ function balanceToggle(label, visible, accountId = '', handler = 'toggle-balance
     '" aria-label="' + escape(action) + '" title="' + escape(action) + '">' + icon(visible ? 'eyeOff' : 'eye', 18) + '</button>';
 }
 
-function metric(title, amount, iconName, color, caption, { first = false, totalBalanceVisible = false } = {}) {
-  const indicator = first ? balanceToggle('total balance', totalBalanceVisible) : badge(iconName, color, 'small');
+function metric(title, amount, iconName, color, caption, { first = false, hidden = false } = {}) {
+  const indicator = first ? balanceToggle('total balance, income and expenses', !hidden) : badge(iconName, color, 'small');
   return '<article class="metric ' + (first ? 'metric-lead' : '') + '"><div class="metric-top"><h2>' + title + '</h2>' + indicator +
-    '</div><div class="metric-value">' + balanceAmount(amount, first && !totalBalanceVisible) + '</div><p>' + caption + '</p></article>';
+    '</div><div class="metric-value">' + balanceAmount(amount, hidden) + '</div><p>' + caption + '</p></article>';
 }
 
 function empty(symbol, title, caption, action = '') {
@@ -249,6 +249,7 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
   const hasHoldings = Boolean(portfolio?.positions.length);
   const total = hasHoldings && portfolio.value === null ? null : portfolio ? portfolio.cash + portfolio.value :
     [...totalByAccount.values()].reduce((sum, num) => sum + num, 0);
+  const hidden = !totalBalanceVisible;
   const balanceCaption = hasHoldings ? total === null ? 'Waiting for crypto prices' : 'Account balances and crypto' :
     accounts.length + (accounts.length === 1 ? ' account in your ledger' : ' accounts in your ledger');
   const payControl = period === 'cycle' ? '<label class="cycle-control"><span>Starts on</span><select id="pay-day" aria-label="Pay cycle start day">' +
@@ -258,8 +259,9 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
   const caption = period === 'cycle' ? 'Since ' + shortDate(range.start) : overviewPeriods[period];
   return pageHeading('Overview', 'Balances across your accounts and activity for the selected period.', controls) +
     '<div class="metrics">' + metric('Total balance', total, 'wallet', 'green', balanceCaption,
-      { first: true, totalBalanceVisible }) +
-    metric('Income', income, 'up', 'green', caption) + metric('Expenses', expense, 'down', 'gold', caption) + '</div>' +
+      { first: true, hidden }) +
+    metric('Income', income, 'up', 'green', caption, { hidden }) +
+    metric('Expenses', expense, 'down', 'gold', caption, { hidden }) + '</div>' +
     (hasHoldings ? cryptoOverview(portfolio, totalBalanceVisible, cryptoVisible) : '') +
     '<section class="panel cashflow"><div class="panel-heading"><div><h2>Weekly cash flow</h2><p>' + shortDate(range.start) + ' – ' + displayDate(range.end) +
     '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
