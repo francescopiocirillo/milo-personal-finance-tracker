@@ -1,5 +1,5 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
+import { categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -173,7 +173,7 @@ function accountRow(item, totals, { large = false, balanceVisible = false } = {}
 }
 
 function entryCategory(entry, data) {
-  if (entry.kind === 'income') return { name: 'Income', sub: '', icon: 'up', color: 'green' };
+  if (entry.kind === 'income' && !entry.category) return { name: 'Income', sub: '', icon: 'up', color: 'green' };
   if (entry.kind === 'transfer') {
     const from = data.account.get(entry.account)?.kind;
     const to = data.account.get(entry.to)?.kind;
@@ -453,7 +453,10 @@ export function transactions(data, filters, results) {
   const accountSelect = '<label class="filter-field"><span>Account</span><select id="filter-account">' + option('', 'All accounts', filters.account) +
     [...data.account.values()].map(item => option(item.id, item.name, filters.account)).join('') + '</select></label>';
   const categorySelect = '<label class="filter-field"><span>Category</span><select id="filter-category">' + option('', 'All categories', filters.category) +
-    [...data.category.values()].map(item => option(item.id, item.name, filters.category)).join('') + '</select></label>';
+    ['expense', 'income'].filter(kind => !filters.kind || kind === (filters.kind === 'income' ? 'income' : 'expense')).map(kind =>
+      '<optgroup label="' + (kind === 'income' ? 'Income' : 'Expenses') + '">' +
+      [...data.category.values()].filter(item => categoryKind(item) === kind).map(item =>
+        option(item.id, item.name, filters.category)).join('') + '</optgroup>').join('') + '</select></label>';
   const tools = '<div class="transaction-page-actions">' + transactionViewLink('Subscriptions', subscriptionsRoute, 'repeat') +
     button('Export CSV', 'csv', { symbol: 'download' }) + '</div>';
   return pageHeading('Transactions', 'Find, review, and edit your financial activity.', tools) +
@@ -493,10 +496,14 @@ export function accountsPage(data, totalByAccount, visibleAccountBalances) {
       '<section class="panel">' + empty('wallet', 'No accounts yet', 'Add an account for your money or crypto holdings.', button('Add account', 'new-account', { symbol: 'plus' })) + '</section>');
 }
 
-export function categoriesPage(data) {
-  const cats = [...data.category.values()].sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
+export function categoriesPage(data, kind = 'expense') {
+  const cats = [...data.category.values()].filter(cat => categoryKind(cat) === kind).sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
   const allSubs = [...data.subcategory.values()];
-  return pageHeading('Categories', 'Group expenses by category and subcategory.', button('Add category', 'new-category', { type: 'primary', symbol: 'plus' })) +
+  return pageHeading('Categories', 'Organize your expenses and income separately.', button('Add ' + kind + ' category', 'new-category', { type: 'primary', symbol: 'plus' })) +
+    '<div class="tabs category-tabs" role="group" aria-label="Category type">' +
+    ['expense', 'income'].map(key => button(key === 'income' ? 'Income' : 'Expenses', 'category-type', {
+      type: 'tab', attrs: 'data-kind="' + key + '" aria-pressed="' + (key === kind) + '"'
+    })).join('') + '</div>' +
     '<div class="category-grid">' + cats.map(cat => {
       const subs = allSubs.filter(item => item.category === cat.id).sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
       return '<section class="panel category-card"><div class="category-head">' + badge(cat.icon, cat.color) + '<div><h2>' +

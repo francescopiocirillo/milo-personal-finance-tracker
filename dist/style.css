@@ -309,6 +309,7 @@ select {
 .account-group .account-row { padding-inline: 1.05rem; }
 .account-group .account-row:last-child { border-radius: 0 0 11px 11px; }
 .account-group .account-entry > svg { margin-left: .4rem; color: var(--muted); }
+.category-tabs { margin-bottom: 1rem; }
 .category-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 .category-card { padding: .9rem; display: flex; flex-direction: column; }
 .category-head { display: flex; gap: .65rem; align-items: center; }

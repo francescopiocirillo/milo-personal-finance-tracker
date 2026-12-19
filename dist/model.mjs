@@ -60,8 +60,18 @@ const defaultCategories = [
   ['health', 'Health', 'slate', 'heart', [['pharmacy', 'Pharmacy'], ['fitness', 'Fitness']]],
   ['other', 'Other', 'slate', 'tag', [['misc', 'Miscellaneous']]]
 ];
-export const seedOps = defaultCategories.flatMap(([id, name, color, icon, subs]) => [
-  seed('category', id, { name, color, icon, archived: false }),
+// Categories created before income support have no kind and remain expenses.
+export const categoryKind = category => category?.kind ?? 'expense';
+const incomeCategories = [
+  ['income-salary', 'Salary', 'green', 'tag', [['income-pay', 'Regular pay'], ['income-bonus', 'Bonus'], ['income-overtime', 'Overtime']]],
+  ['income-freelance', 'Freelance', 'blue', 'bag', []],
+  ['income-investments', 'Investments', 'purple', 'sparkle', [['income-interest', 'Interest'], ['income-dividends', 'Dividends']]],
+  ['income-refunds', 'Refunds', 'gold', 'tag', []],
+  ['income-gifts', 'Gifts', 'rose', 'heart', []],
+  ['income-other', 'Other income', 'slate', 'tag', []]
+];
+export const seedOps = [...defaultCategories, ...incomeCategories].flatMap(([id, name, color, icon, subs]) => [
+  seed('category', id, { name, color, icon, archived: false, ...(id.startsWith('income-') ? { kind: 'income' } : {}) }),
   ...subs.map(([key, title]) => seed('subcategory', key, { name: title, category: id, archived: false }))
 ]);
 
@@ -74,23 +84,23 @@ export function demoOps(anchor) {
   const items = [
     [0, 'Coffee at Morrow', 'expense', 480, 'wallet', 'food', 'coffee'],
     [1, 'Weekly groceries', 'expense', 6840, 'everyday', 'food', 'groceries'],
-    [2, 'Monthly salary', 'income', 325000, 'everyday'],
+    [2, 'Monthly salary', 'income', 325000, 'everyday', 'income-salary', 'income-pay'],
     [3, 'Move to savings', 'transfer', 40000, 'everyday', '', '', 'reserve'],
     [5, 'Metro pass', 'expense', 3200, 'everyday', 'transport', 'transit'],
     [6, 'Bookshop', 'expense', 2350, 'wallet', 'lifestyle', 'entertainment'],
     [8, 'Dinner with friends', 'expense', 5240, 'everyday', 'food', 'dining'],
     [9, 'Weekend groceries', 'expense', 9138, 'everyday', 'food', 'groceries'],
-    [11, 'Freelance project', 'income', 42000, 'everyday'],
+    [11, 'Freelance project', 'income', 42000, 'everyday', 'income-freelance'],
     [13, 'Monthly rent', 'expense', 85000, 'everyday', 'home', 'rent'],
     [15, 'Internet & electricity', 'expense', 9460, 'everyday', 'home', 'utilities'],
     [17, 'Music subscription', 'expense', 1099, 'everyday', 'lifestyle', 'subscriptions'],
     [20, 'Train tickets', 'expense', 5990, 'everyday', 'transport', 'transit'],
     [22, 'Pharmacy', 'expense', 1722, 'wallet', 'health', 'pharmacy'],
     [26, 'Running shoes', 'expense', 7900, 'everyday', 'shopping', 'clothes'],
-    [31, 'Previous salary', 'income', 310000, 'everyday'],
+    [31, 'Previous salary', 'income', 310000, 'everyday', 'income-salary', 'income-pay'],
     [43, 'Previous rent', 'expense', 85000, 'everyday', 'home', 'rent'],
     [53, 'Weekend train', 'expense', 7580, 'everyday', 'transport', 'transit'],
-    [62, 'October salary', 'income', 305000, 'everyday'],
+    [62, 'October salary', 'income', 305000, 'everyday', 'income-salary', 'income-pay'],
     [76, 'Utilities', 'expense', 8320, 'everyday', 'home', 'utilities']
   ];
   return [...accounts, ...items.map(([ago, title, kind, amount, account, category = '', subcategory = '', to = ''], i) =>
@@ -190,7 +200,7 @@ export async function applePayCategories(operations, eligible) {
     } else if (head.value.category !== applePayCategory && !head.id.startsWith('apple-pay-auto-')) {
       const category = data.category.get(head.value.category);
       const subcategory = data.subcategory.get(head.value.subcategory);
-      if (category && subcategory && !category.archived && !subcategory.archived && subcategory.category === category.id) {
+      if (category && categoryKind(category) === 'expense' && subcategory && !category.archived && !subcategory.archived && subcategory.category === category.id) {
         learned.set(merchant, { category: category.id, subcategory: subcategory.id });
       }
     }
@@ -308,7 +318,7 @@ export function lastFeeCategory(operations, data) {
   const { category, subcategory } = latest.value;
   const group = data.category.get(category);
   const sub = data.subcategory.get(subcategory);
-  if (!group || group.archived) return {};
+  if (!group || group.archived || categoryKind(group) !== 'expense') return {};
   return { category, subcategory: sub && !sub.archived && sub.category === category ? subcategory : '' };
 }
 
@@ -385,7 +395,7 @@ function cleanOperation(op) {
     const categorized = v.kind === 'expense' || fee > 0;
     if (!kinds.includes(v.kind) || !validAmount(v.amount) || v.amount <= 0 || !identifier(v.account) || !validRef(v.to) ||
       !validRef(v.category) || !validRef(v.subcategory) || !validDate(v.date) || !required(v.title, 120) || !bounded(v.notes, 2000) ||
-      (categorized ? !v.category || !v.subcategory : v.category || v.subcategory) ||
+      (v.kind === 'income' ? v.subcategory && !v.category : categorized ? !v.category || !v.subcategory : v.category || v.subcategory) ||
       (v.kind === 'transfer' ? !v.to || v.to === v.account : v.to)) throw invalidFormat();
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
@@ -417,7 +427,9 @@ function cleanOperation(op) {
       (v.kind !== cryptoAccountType || v.opening === 0)) {
       value = { name, kind: v.kind, color: v.color, opening: v.opening, archived };
     } else if (op.type === 'category' && colors.includes(v.color) && ['home', 'coffee', 'train', 'sparkle', 'bag', 'heart', 'tag'].includes(v.icon)) {
+      if (v.kind !== undefined && v.kind !== 'income' && v.kind !== 'expense') throw invalidFormat();
       value = { name, color: v.color, icon: v.icon, archived };
+      if (v.kind === 'income') value.kind = 'income';
     } else if (op.type === 'subcategory' && identifier(v.category)) {
       value = { name, category: v.category, archived };
     } else throw invalidFormat();
@@ -444,6 +456,25 @@ export function reconcile(current, additions) {
   }
   if (!inserted.length) return inserted;
   const graph = new Map([...seedOps, ...all.values()].map(op => [op.id, op]));
+  // Check known references even when Drive delivers a category after its transactions.
+  const groups = new Map();
+  const parents = new Map();
+  for (const op of graph.values()) {
+    if (op.type === 'category') {
+      const kind = categoryKind(op.value);
+      if (groups.has(op.record) && groups.get(op.record) !== kind) throw invalidFormat();
+      groups.set(op.record, kind);
+    }
+    if (op.type === 'subcategory') parents.set(op.record, op.value.category);
+  }
+  function checkGroup({ category, subcategory, kind }) {
+    if (groups.has(category) && groups.get(category) !== (kind === 'income' ? 'income' : 'expense')) throw invalidFormat();
+    if (parents.has(subcategory) && parents.get(subcategory) !== category) throw invalidFormat();
+  }
+  for (const op of all.values()) {
+    if (op.type === 'transaction' && op.value) checkGroup(op.value);
+    if (op.type === 'subscription') op.value.terms.forEach(checkGroup);
+  }
   const counts = new Map();
   const children = new Map();
   for (const op of all.values()) {

@@ -37,7 +37,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
 - **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
-- **Categories** groups expenses into editable categories and subcategories.
+- **Categories** keeps **Expenses** and **Income** separate. Choose **Categories → Income → Add income category** to create a source of income. Both category and subcategory are optional on income transactions. Existing income stays uncategorized until you edit it.
 - **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
 
 ## Track subscriptions
@@ -66,7 +66,7 @@ From the repository root, start a static server with Python 3.
 python3 -m http.server 8765 --bind 127.0.0.1 --directory dist
 ```
 
-Open [localhost:8765](http://localhost:8765) to explore the sample workspace. Select **Use my data** to open your own ledger with a starter set of expense categories.
+Open [localhost:8765](http://localhost:8765) to explore the sample workspace. Select **Use my data** to open your own ledger with a starter set of expense and income categories.
 
 ## Install on your device
 
