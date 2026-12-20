@@ -67,6 +67,15 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 export const shortDate = value => dateFormat.format(asDate(value));
 export const displayDate = value => longDate.format(asDate(value));
 
+// The native picker stays interactive, while the visible touch field can shrink independently.
+export const dateCaption = value => value ? value.split('-').reverse().join('/') : 'dd/mm/yyyy';
+
+export function dateControl(value, attributes) {
+  return '<span class="date-control"><input type="date" ' + attributes + ' value="' + escape(value) + '">' +
+    '<span class="date-face" aria-hidden="true"><span>' + escape(dateCaption(value)) + '</span>' +
+    icon('calendar', 16) + '</span></span>';
+}
+
 export function button(text, action, { type = 'secondary', symbol, attrs = '' } = {}) {
   return '<button type="button" class="button ' + type + '" data-action="' + action + '" ' + attrs + '>' + (symbol ? icon(symbol, 17) : '') + '<span>' + escape(text) + '</span></button>';
 }
@@ -476,8 +485,8 @@ export function transactions(data, filters, results) {
       button(name, 'filter-type', { type: 'tab', attrs: 'data-kind="' + value + '" aria-pressed="' + (value === filters.kind) + '"' })).join('') +
     '</div>' + transactionViewLink('Calendar', calendarRoute, 'calendar') + '</div>' +
     search + '</div><div class="filters">' + accountSelect + categorySelect +
-    '<label class="filter-field date-filter"><span>From</span><input id="filter-from" type="date" value="' + escape(filters.from) + '"></label>' +
-    '<label class="filter-field date-filter"><span>To</span><input id="filter-to" type="date" value="' + escape(filters.to) + '"></label>' +
+    '<label class="filter-field date-filter"><span>From</span>' + dateControl(filters.from, 'id="filter-from"') + '</label>' +
+    '<label class="filter-field date-filter"><span>To</span>' + dateControl(filters.to, 'id="filter-to"') + '</label>' +
     '<div class="clear-filters">' + (Object.values(filters).some(Boolean) ? button('Clear filters', 'clear-filters', { type: 'quiet' }) : '') +
     '</div></div></div><div id="transaction-results">' + results + '</div></section>';
 }

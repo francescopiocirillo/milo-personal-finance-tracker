@@ -368,23 +368,33 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .form-grid :where(input,textarea,select) { font-weight: 400; width: 100%; padding: .45rem .53rem; min-height: 37px; font-size: .9rem; }
 .form-grid textarea { resize: vertical; }
 
-/* Native date controls can impose their own minimum width on the label grid. */
-.date-filter, .form-grid label:has(> input[type="date"]) {
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
+/* Constrain the wrapper even when WebKit gives the picker an intrinsic minimum width. */
+.date-filter, .form-grid .date-field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .date-filter { flex-basis: 145px; }
-.date-filter input, .form-grid input[type="date"] {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
+.date-control {
+  display: block; position: relative; min-width: 0; width: 100%; overflow: hidden;
+  border-radius: 7px; contain: inline-size;
 }
-@supports (-webkit-touch-callout: none) {
-  input[type="date"] { -webkit-appearance: none; appearance: none; }
-  input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
+.date-control:focus-within { outline: 2px solid #6c956d; outline-offset: 2px; }
+.date-control input[type="date"] { display: block; margin: 0; min-width: 0; max-width: 100%; }
+.date-face { display: none; }
+@media (pointer: coarse), (hover: none) {
+  .date-control input[type="date"] {
+    position: absolute; inset: 0; z-index: 1; opacity: 0; width: 100%; height: 100%;
+    padding: 0; border: 0; min-height: 0; font-size: 16px;
+  }
+  .date-control input::-webkit-calendar-picker-indicator {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0;
+  }
+  .date-face {
+    display: flex; align-items: center; justify-content: space-between; gap: .25rem;
+    min-height: 37px; padding: .45rem .5rem; border: 1px solid var(--line-strong);
+    border-radius: inherit; background: var(--paper); color: var(--ink);
+    font-size: .9rem; font-weight: 400; pointer-events: none;
+  }
+  .date-face svg { color: var(--muted); flex: none; }
+  .date-filter .date-face { min-height: 34px; padding-block: .37rem; }
+  .date-filter input[value=""] + .date-face { color: var(--muted); }
 }
 .wide, .help-wide { grid-column: 1 / -1; }
 .help-wide { color: var(--muted); font-size: .77rem; }
@@ -625,9 +635,9 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 }
 @media (max-width: 360px) {
   .date-filter,
-  .form-grid label:has(> input[type="date"]),
-  #transaction-form label:has(+ label > input[type="date"]),
-  #subscription-form label:has(> input[type="date"]) + label { grid-column: 1 / -1; }
+  .form-grid .date-field,
+  #transaction-form label:has(+ .date-field),
+  #subscription-form .date-field + label { grid-column: 1 / -1; }
   .mobile-nav { gap: .1rem; padding-inline: .3rem; }
   .mobile-nav .nav-link { min-width: 0; padding-inline: .04rem; font-size: .6rem; letter-spacing: -.015em; }
   .calendar-amount { font-size: .64rem; }

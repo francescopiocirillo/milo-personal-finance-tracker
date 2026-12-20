@@ -3,7 +3,7 @@ import { categoryRemoval, uncategorizedIncome, categoryKind, accountColors, acco
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
-import { accountIcon, accountsPage, badge, button, calendarPage, calendarRoute, categoriesPage, chrome, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, subscriptionsPage, subscriptionsRoute, titleFor, transactionResults, transactions } from './ui.mjs';
+import { accountIcon, accountsPage, badge, button, calendarPage, calendarRoute, categoriesPage, chrome, dateCaption, dateControl, displayDate, escape, icon, cryptoPage, kindNames, labels, option, overview, settingsPage, subscriptionsPage, subscriptionsRoute, titleFor, transactionResults, transactions } from './ui.mjs';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -441,8 +441,8 @@ function openSubscription(id = '', source, originId) {
     '<label>Amount per charge' + currencyInput('amount', amountValue(term?.amount ?? source?.amount)) + '</label>' +
     '<label>Frequency<select name="cadence">' + Object.entries(subscriptionCadences).map(([value, name]) =>
       option(value, name, term?.cadence ?? 'monthly')).join('') + '</select></label>' +
-    '<label>' + (record ? 'Next charge' : 'First automatic charge') + '<input type="date" name="first" min="' + (record ? tomorrow : today) +
-    '" max="9998-12-31" required value="' + first + '"></label>' +
+    '<label class="date-field">' + (record ? 'Next charge' : 'First automatic charge') +
+    dateControl(first, 'name="first" min="' + (record ? tomorrow : today) + '" max="9998-12-31" required') + '</label>' +
     '<label>Account<select name="account" required>' + optionPlaceholder('Choose an account', allowedAccount) +
     accounts.map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), allowedAccount)).join('') + '</select></label>' +
     '<label>Category<select name="category" required>' + optionPlaceholder('Choose a category', allowedCategory) +
@@ -502,8 +502,8 @@ function drawTransaction(values) {
       button(kindNames[kind], 'transaction-kind', { type: 'tab', attrs: 'data-kind="' + kind + '" aria-pressed="' + (kind === fields.kind) + '"' })).join('') +
     '</div><input type="hidden" name="kind" value="' + fields.kind + '"><div class="form-grid"><label class="wide">Description<input name="title" maxlength="120" required placeholder="' +
     (fields.kind === 'income' ? 'e.g. Monthly salary' : fields.kind === 'transfer' ? 'e.g. Move to savings' : 'e.g. Weekly groceries') + '" value="' +
-    escape(fields.title) + '"></label><label>Amount' + currencyInput('amount', fields.amount) + '</label><label>Date<input type="date" name="date" required max="' +
-    dateMax + '" value="' + escape(fields.date) + '"></label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
+    escape(fields.title) + '"></label><label>Amount' + currencyInput('amount', fields.amount) + '</label><label class="date-field">Date' +
+    dateControl(fields.date, 'name="date" required max="' + dateMax + '"') + '</label><label class="' + (fields.kind === 'transfer' ? '' : 'wide') + '">' + accountLabel + '<select name="account" required>' +
     accountOptions('Choose an account', account, entry?.account) + '</select></label>' + destination + transferHelp +
     (isTransfer ? feeFields : categoryFields) + '<label class="wide">Notes <span class="optional">(optional)</span><textarea name="notes" rows="2" maxlength="2000">' +
     escape(fields.notes) + '</textarea></label></div>' + formActions(entry ? 'Save changes' : 'Add transaction', entry ?
@@ -923,6 +923,16 @@ document.addEventListener('click', event => {
   event.preventDefault();
   Promise.resolve().then(() => action(target)).catch(report);
 });
+
+function refreshDateCaption(event) {
+  const input = event.target;
+  if (input.matches('.date-control input')) {
+    input.nextElementSibling.firstElementChild.textContent = dateCaption(input.value);
+  }
+}
+
+document.addEventListener('input', refreshDateCaption);
+document.addEventListener('change', refreshDateCaption);
 
 document.addEventListener('input', event => {
   if (['amount', 'fee'].includes(event.target.name) && $('#transfer-total')) updateTransferFee();
