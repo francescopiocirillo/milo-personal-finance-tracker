@@ -363,10 +363,29 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
 .about-copy blockquote p + p { color: var(--muted); margin-top: .2rem; }
 .form-tabs { display: flex; width: 100%; margin-bottom: .75rem; }
 .form-tabs .tab { flex: 1; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
 .form-grid label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 640; align-content: start; position: relative; min-width: 0; }
 .form-grid :where(input,textarea,select) { font-weight: 400; width: 100%; padding: .45rem .53rem; min-height: 37px; font-size: .9rem; }
 .form-grid textarea { resize: vertical; }
+
+/* Native date controls can impose their own minimum width on the label grid. */
+.date-filter, .form-grid label:has(> input[type="date"]) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.date-filter { flex-basis: 145px; }
+.date-filter input, .form-grid input[type="date"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+@supports (-webkit-touch-callout: none) {
+  input[type="date"] { -webkit-appearance: none; appearance: none; }
+  input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
+}
 .wide, .help-wide { grid-column: 1 / -1; }
 .help-wide { color: var(--muted); font-size: .77rem; }
 .help-wide:empty { display: none; }
@@ -488,7 +507,6 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   .search-control { max-width: none; }
   .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-field { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: none; }
-  .date-filter input { max-width: 100%; }
   .clear-filters { grid-column: 1 / -1; }
   .clear-filters:empty { display: none; }
   .category-grid { grid-template-columns: 1fr; }
@@ -606,6 +624,10 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   :is(.list-view-controls, .calendar-controls) .transaction-view-link span { display: none; }
 }
 @media (max-width: 360px) {
+  .date-filter,
+  .form-grid label:has(> input[type="date"]),
+  #transaction-form label:has(+ label > input[type="date"]),
+  #subscription-form label:has(> input[type="date"]) + label { grid-column: 1 / -1; }
   .mobile-nav { gap: .1rem; padding-inline: .3rem; }
   .mobile-nav .nav-link { min-width: 0; padding-inline: .04rem; font-size: .6rem; letter-spacing: -.015em; }
   .calendar-amount { font-size: .64rem; }
