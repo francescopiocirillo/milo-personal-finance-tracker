@@ -118,16 +118,8 @@ export function viewOf(operations, today = day()) {
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
   const previousRecords = new Map();
-  // Count every revision, including deleted entries, superseded fees and ended subscriptions.
-  const categoryHistory = new Set();
-  function remember({ category, subcategory }) {
-    if (category) categoryHistory.add('category:' + category);
-    if (subcategory) categoryHistory.add('subcategory:' + subcategory);
-  }
   const newestFirst = (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id);
   for (const op of byId.values()) {
-    if (op.type === 'transaction' && op.value) remember(op.value);
-    if (op.type === 'subscription') op.value.terms.forEach(remember);
     if (op.value && ['account', 'category', 'subcategory'].includes(op.type)) {
       const key = op.type + ':' + op.record;
       const previous = previousRecords.get(key);
@@ -145,24 +137,38 @@ export function viewOf(operations, today = day()) {
     if (!heads.has(key)) heads.set(key, []);
     heads.get(key).push(op);
   }
+  // Only live revisions can block deletion. Check every unresolved alternative,
+  // even when a different version is currently displayed.
+  const categoryReferences = new Set();
+  function trackCategories({ category, subcategory }) {
+    if (category) categoryReferences.add('category:' + category);
+    if (subcategory) categoryReferences.add('subcategory:' + subcategory);
+  }
   const accountReferences = new Set();
   for (const variants of [...heads.values()]) {
     if (variants[0].type !== 'subscription') continue;
     const subscription = variants.sort(newestFirst)[0];
     addSubscriptionCharges(heads, subscription, today);
     for (const { value } of variants) {
-      if (!value.ended) accountReferences.add(value.terms.at(-1).account);
+      if (!value.ended) {
+        const latest = value.terms.at(-1);
+        accountReferences.add(latest.account);
+        trackCategories(latest);
+      }
+      if (variants.length > 1) value.terms.forEach(trackCategories);
     }
   }
   for (const variants of heads.values()) {
     for (const { type, value } of variants) {
       if (!value || (type !== 'transaction' && type !== 'holding')) continue;
+      // Includes generated charges that still exist, even after a subscription ends.
+      if (type === 'transaction') trackCategories(value);
       for (const id of [value.account, value.to, value.cryptoAccount]) if (id) accountReferences.add(id);
     }
   }
   const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
-    subscription: new Map(), conflicts: [], heads, accountReferences, categoryHistory };
-  const needed = new Set(categoryHistory);
+    subscription: new Map(), conflicts: [], heads, accountReferences, categoryReferences };
+  const needed = new Set(categoryReferences);
   for (const id of accountReferences) needed.add('account:' + id);
   // A different device may add a child while an unused group is being removed.
   for (const variants of heads.values()) {
@@ -197,7 +203,7 @@ export function categoryRemoval(data, type, id) {
   for (const [scope, record] of targets) {
     const key = scope + ':' + record;
     const parents = data.heads.get(key);
-    if (data.categoryHistory.has(key) || parents?.length !== 1) return [];
+    if (data.categoryReferences.has(key) || parents?.length !== 1) return [];
     plan.push({ type: scope, record, parents });
   }
   return plan;

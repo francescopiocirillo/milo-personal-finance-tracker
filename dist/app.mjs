@@ -555,7 +555,7 @@ function openRecord(type, id, context = {}) {
     record && type === 'account' && !hasAccountHistory ?
     button('Delete account', 'delete-account', { type: 'danger-quiet', symbol: 'trash' }) : '';
   const archiveHelp = record && type !== 'account' && !modal.removal.length ?
-    '<p class="help-wide">Only unused groups without pending conflicts can be deleted. Archive to keep past labels.</p>' :
+    '<p class="help-wide">This group is in use or has a pending conflict. Reassign linked transactions or subscriptions and resolve conflicts before deleting it.</p>' :
     record && hasAccountHistory ?
     '<p class="help-wide">Accounts with linked transactions, holdings, or subscriptions can be archived to keep their history.</p>' : '';
   const activity = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
@@ -879,7 +879,7 @@ const actions = {
   'keep-version': async el => {
     const { type, record, variants } = modal.conflicts[Number(el.dataset.group)];
     const { value } = variants[Number(el.dataset.index)];
-    if (!value && (data.categoryHistory.has(type + ':' + record) ||
+    if (!value && (data.categoryReferences.has(type + ':' + record) ||
       (type === 'category' && [...data.subcategory.values()].some(child => child.category === record)))) {
       throw new Error('This group is now linked to your ledger. Keep a named version and archive it if needed.');
     }

@@ -38,7 +38,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 - **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
 - **Categories** keeps **Expenses** and **Income** separate. Choose **Categories → Income → Add income category** to create a source of income. Both category and subcategory are optional on income transactions. Existing income stays uncategorized until you edit it.
-  Open a category or subcategory to delete it if it has never been used. Deleting a category also removes its unused subcategories after confirmation. A previous transaction, transfer fee or subscription counts even after editing or deletion. Archive these groups to preserve their history.
+  Open a category or subcategory to delete it when no existing transaction, transfer fee, active subscription or unresolved conflict uses it. Moving a payment to another category frees the old one immediately if nothing else uses it. Past charges that still appear in your ledger count even after a subscription ends. Deleting a category also removes its unused subcategories after confirmation.
 - **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
 
 ## Track subscriptions

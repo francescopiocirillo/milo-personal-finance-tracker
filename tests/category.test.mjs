@@ -39,16 +39,58 @@ test('Deleting unused defaults survives restore, duplicate sync and late referen
   }
 });
 
-test('History protects edited, deleted and recurring entries but not unused siblings', () => {
+test('Moving an expense between identically named subcategories frees only the old one', () => {
+  const gift = category => operation('subcategory', category + '-gifts', { name: 'Gifts', category, archived: false });
+  const original = movement('expense', 'lifestyle', 'lifestyle-gifts');
+  const moved = operation('transaction', original.record, {
+    ...original.value, category: 'shopping', subcategory: 'shopping-gifts'
+  }, [original]);
+  const ops = reconcile([], [gift('lifestyle'), gift('shopping'), original, moved]);
+  const view = ledger(ops);
+  const deletions = remove(view, 'subcategory', 'lifestyle-gifts');
+  assert.equal(deletions.length, 1);
+  assert.equal(remove(view, 'subcategory', 'shopping-gifts').length, 0);
+  assert.equal(remove(view, 'category', 'shopping').length, 0);
+  assert.equal(remove(view, 'category', 'lifestyle').length, 4);
+  const doc = JSON.parse(JSON.stringify(backup([...ops, ...deletions])));
+  const restored = ledger(reconcile([], readDocument(doc, 'ledger-backup').reverse()));
+  assert(!restored.subcategory.has('lifestyle-gifts'));
+  assert.equal(restored.transaction.get(original.record).subcategory, 'shopping-gifts');
+  assert.equal(restored.subcategory.get('shopping-gifts').name, 'Gifts');
+});
+
+test('A transfer fee and an income entry protect their groups only while assigned', () => {
   const fee = movement('transfer', 'home', 'rent', { to: 'cash', fee: 50 });
   const edit = operation('transaction', fee.record, movement('income', 'income-salary', '').value, [fee]);
   const deletion = operation('transaction', fee.record, null, [edit]);
-  const recurring = operation('subscription', 'plan', { ended: '2025-01-02', terms: [{
-    since: '2025-01-01', first: '2025-01-01', cadence: 'monthly', title: 'Plan', amount: 100,
-    account: 'bank', category: 'lifestyle', subcategory: 'subscriptions'
-  }] });
-  const view = ledger(reconcile([], [fee, edit, deletion, recurring]));
-  for (const group of ['home', 'income-salary', 'lifestyle']) assert.equal(remove(view, 'category', group).length, 0);
-  for (const sub of ['rent', 'subscriptions']) assert.equal(remove(view, 'subcategory', sub).length, 0);
-  assert.equal(remove(view, 'subcategory', 'utilities').length, 1);
+  assert.equal(remove(ledger([fee]), 'subcategory', 'rent').length, 0);
+  const edited = ledger([fee, edit]);
+  assert.equal(remove(edited, 'category', 'home').length, 3);
+  assert.equal(remove(edited, 'category', 'income-salary').length, 0);
+  assert.equal(remove(edited, 'subcategory', 'income-pay').length, 1);
+  assert.equal(remove(ledger([fee, edit, deletion]), 'category', 'income-salary').length, 4);
+});
+
+test('A disputed transaction protects both groups until resolution', () => {
+  const first = movement('expense', 'home', 'rent');
+  const second = operation('transaction', first.record, movement('expense', 'shopping', 'clothes').value);
+  const disputed = ledger([first, second]);
+  assert.equal(remove(disputed, 'subcategory', 'rent').length, 0);
+  assert.equal(remove(disputed, 'subcategory', 'clothes').length, 0);
+  const resolved = operation('transaction', first.record, second.value, [first, second]);
+  assert.equal(remove(ledger([first, second, resolved]), 'subcategory', 'rent').length, 1);
+});
+
+test('Active plans and surviving charges protect labels independently', () => {
+  const term = { since: '2025-01-01', first: '2025-01-01', cadence: 'monthly', title: 'Plan',
+    amount: 100, account: 'bank', category: 'lifestyle', subcategory: 'subscriptions' };
+  const plan = operation('subscription', 'plan', { ended: '', terms: [term] });
+  const ended = operation('subscription', 'plan', { ended: '2025-01-02', terms: [term] }, [plan]);
+  const count = view => remove(view, 'subcategory', 'subscriptions').length;
+  assert.equal(count(viewOf([...seedOps, plan], '2024-12-01')), 0);
+  const billed = ledger([plan, ended]);
+  assert.equal(count(billed), 0);
+  const [charge] = billed.transaction.values();
+  const deleted = operation('transaction', charge.id, null, billed.heads.get('transaction:' + charge.id));
+  assert.equal(count(ledger(reconcile([], [plan, ended, deleted]))), 1);
 });
