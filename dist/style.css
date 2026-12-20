@@ -506,6 +506,7 @@ dialog::backdrop { background: #18251dcc; background: #18251d70; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
 
+.spending .panel-heading { flex-wrap: wrap; }
 .spend-body {
   display: grid; grid-template-columns: minmax(135px, .75fr) minmax(0, 1.25fr); align-items: center; gap: .85rem;
   padding: .05rem 1.1rem .35rem;

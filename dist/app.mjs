@@ -1,5 +1,5 @@
 import { initLock, lockSettings } from './lock.mjs';
-import { categoryKind, accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
+import { categoryRemoval, uncategorizedIncome, categoryKind, accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
@@ -20,7 +20,9 @@ let page = 'overview';
 let period = '30';
 let payDay = defaultPayDay;
 let categoryTab = 'expense';
+let breakdownKind = 'expense';
 let spendingCategory = '';
+const filterKind = id => id === uncategorizedIncome ? 'income' : categoryKind(data.category.get(id));
 let totalBalanceVisible = false;
 let cryptoVisible = false;
 let cryptoCatalog;
@@ -86,7 +88,7 @@ function render() {
     ' competing versions.</span>' + button('Review conflicts', 'conflicts', { type: 'quiet' }) + '</div>' : '';
   const portfolio = pricePage() ? portfolioOf(data.holding, balances(data), cryptoQuotes, data.account) : null;
   const shown = {
-    overview: () => overview(data, period, { payDay, selectedCategory: spendingCategory, totalBalanceVisible, visibleAccountBalances, portfolio, cryptoVisible }),
+    overview: () => overview(data, period, { payDay, breakdownKind, selectedCategory: spendingCategory, totalBalanceVisible, visibleAccountBalances, portfolio, cryptoVisible }),
     transactions: () => transactions(data, filters, renderResults()),
     [calendarRoute]: () => calendarPage(data, calendarDate),
     [subscriptionsRoute]: () => subscriptionsPage(data),
@@ -111,7 +113,9 @@ function shownEntries() {
   return items.filter(item => {
     if (filters.kind && item.kind !== filters.kind) return false;
     if (filters.account && item.account !== filters.account && item.to !== filters.account) return false;
-    if (filters.category && item.category !== filters.category) return false;
+    if (filters.category === uncategorizedIncome) {
+      if (item.kind !== 'income' || item.category) return false;
+    } else if (filters.category && item.category !== filters.category) return false;
     if ((filters.from && item.date < filters.from) || (filters.to && item.date > filters.to)) return false;
     if (!query) return true;
     return [
@@ -174,6 +178,7 @@ function report(error) {
 function rebuildLedger() {
   ledgerDate = day();
   data = viewOf([...demoPrefix(), ...operations], ledgerDate);
+  if (filters.category && filters.category !== uncategorizedIncome && !data.category.has(filters.category)) filters.category = '';
 }
 
 function refreshRecurringDate() {
@@ -200,6 +205,7 @@ async function selectWorkspace(sample) {
   totalBalanceVisible = cryptoVisible = false;
   visibleAccountBalances.clear();
   spendingCategory = '';
+  breakdownKind = 'expense';
   filters = defaultFilters();
   listPage = 0;
   await refresh();
@@ -209,9 +215,13 @@ async function selectWorkspace(sample) {
 }
 
 async function save(type, id, value, parents, message) {
-  const store = personal();
   const options = type === 'account' && value === null ? { accountRemoval: { id, base: demoPrefix() } } : undefined;
-  await append(db, store, [operation(type, id, value, parents)], [], options);
+  await saveBatch([operation(type, id, value, parents)], message, options);
+}
+
+async function saveBatch(changes, message, options) {
+  const store = personal();
+  await append(db, store, changes, [], options);
   await refresh(store);
   channel?.postMessage({ store });
   if (store === 'personal' && connected()) scheduleSync();
@@ -539,9 +549,14 @@ function openRecord(type, id, context = {}) {
     palette.map(value => option(value, value[0].toUpperCase() + value.slice(1), fields.color)).join('') + '</select></label>';
   const remove = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-record', { type: 'quiet', symbol: 'archive' }) : '';
   const hasAccountHistory = type === 'account' && data.accountReferences.has(id);
-  const deleting = record && type === 'account' && !hasAccountHistory ?
+  modal.removal = record ? categoryRemoval(data, type, id) : [];
+  const deleting = modal.removal.length ?
+    button('Delete ' + type, 'delete-category', { type: 'danger-quiet', symbol: 'trash' }) :
+    record && type === 'account' && !hasAccountHistory ?
     button('Delete account', 'delete-account', { type: 'danger-quiet', symbol: 'trash' }) : '';
-  const archiveHelp = record && hasAccountHistory ?
+  const archiveHelp = record && type !== 'account' && !modal.removal.length ?
+    '<p class="help-wide">Only unused groups without pending conflicts can be deleted. Archive to keep past labels.</p>' :
+    record && hasAccountHistory ?
     '<p class="help-wide">Accounts with linked transactions, holdings, or subscriptions can be archived to keep their history.</p>' : '';
   const activity = record && type === 'account' ? button('View activity', 'account-history', { type: 'quiet', attrs: 'data-id="' + escape(record.id) + '"' }) : '';
   const holding = record && isCrypto && !record.archived ? button('Add holding', 'add-account-holding', {
@@ -764,6 +779,15 @@ const actions = {
     const step = Number(el.dataset.step);
     selectCalendarDate(step ? shiftMonth(calendarDate, step) : day(), '[data-action="calendar-month"][data-step="' + step + '"]');
   },
+  'breakdown-kind': el => {
+    if (breakdownKind === el.dataset.kind) return;
+    breakdownKind = el.dataset.kind;
+    spendingCategory = '';
+    const scroll = $('.plot-scroll')?.scrollLeft;
+    render();
+    if (scroll) $('.plot-scroll').scrollLeft = scroll;
+    main.querySelector('.spending [aria-pressed="true"]').focus({ preventScroll: true });
+  },
   'select-spending': el => {
     const category = el.dataset.id;
     spendingCategory = spendingCategory === category ? '' : category;
@@ -776,7 +800,7 @@ const actions = {
   },
   'category-history': el => {
     const { start, end } = rangeFor(period, undefined, payDay);
-    filters = { ...defaultFilters(), kind: 'expense', category: el.dataset.id, from: start, to: end };
+    filters = { ...defaultFilters(), kind: breakdownKind, category: el.dataset.id, from: start, to: end };
     listPage = 0;
     go('transactions');
   },
@@ -794,7 +818,7 @@ const actions = {
   },
   'filter-type': el => {
     filters.kind = el.dataset.kind;
-    if (filters.kind && filters.kind !== categoryKind(data.category.get(filters.category))) filters.category = '';
+    if (filters.kind && filters.kind !== filterKind(filters.category)) filters.category = '';
     listPage = 0;
     render();
     main.querySelector('[data-action="filter-type"][aria-pressed="true"]').focus();
@@ -816,6 +840,14 @@ const actions = {
       'This removes the movement from your balances and transaction list.';
     confirmDialog('Delete transaction?', message, 'Delete transaction',
       () => save('transaction', id, null, parents, 'Transaction deleted.'), 'trash');
+  },
+  'delete-category': () => {
+    const { type, record, removal } = modal;
+    const count = removal.length - 1;
+    const children = count ? ' and ' + count + ' unused ' + (count === 1 ? 'subcategory' : 'subcategories') : '';
+    confirmDialog('Delete ' + type + '?', 'Remove “' + record.name + '”' + children + ' from your ledger.',
+      'Delete ' + type, () => saveBatch(removal.map(item => operation(item.type, item.record, null, item.parents)),
+        titleFor[type] + ' deleted.', { categoryBase: demoPrefix() }), 'trash');
   },
   'delete-account': () => {
     const { id, record, parents } = modal;
@@ -847,6 +879,10 @@ const actions = {
   'keep-version': async el => {
     const { type, record, variants } = modal.conflicts[Number(el.dataset.group)];
     const { value } = variants[Number(el.dataset.index)];
+    if (!value && (data.categoryHistory.has(type + ':' + record) ||
+      (type === 'category' && [...data.subcategory.values()].some(child => child.category === record)))) {
+      throw new Error('This group is now linked to your ledger. Keep a named version and archive it if needed.');
+    }
     await save(type, record, value, variants, 'Conflict resolved.');
     if (data.conflicts.length) openConflicts();
   },
@@ -926,7 +962,7 @@ document.addEventListener('change', event => {
   } else if (['filter-account', 'filter-category', 'filter-from', 'filter-to'].includes(id)) {
     const key = id.slice(7);
     filters[key] = value;
-    if (key === 'category' && value && filters.kind !== 'transfer') filters.kind = categoryKind(data.category.get(value));
+    if (key === 'category' && value && filters.kind !== 'transfer') filters.kind = filterKind(value);
     listPage = 0;
     render();
     $('#' + id).focus();

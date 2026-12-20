@@ -61,6 +61,8 @@ const defaultCategories = [
   ['other', 'Other', 'slate', 'tag', [['misc', 'Miscellaneous']]]
 ];
 // Categories created before income support have no kind and remain expenses.
+// Filter-only key outside the allowed record ID alphabet.
+export const uncategorizedIncome = ':uncategorized';
 export const categoryKind = category => category?.kind ?? 'expense';
 const incomeCategories = [
   ['income-salary', 'Salary', 'green', 'tag', [['income-pay', 'Regular pay'], ['income-bonus', 'Bonus'], ['income-overtime', 'Overtime']]],
@@ -115,12 +117,21 @@ export function viewOf(operations, today = day()) {
   // A record can have several active revisions when devices edit it independently.
   const byId = new Map(operations.map(value => [value.id, value]));
   const superseded = new Set();
-  const previousAccounts = new Map();
+  const previousRecords = new Map();
+  // Count every revision, including deleted entries, superseded fees and ended subscriptions.
+  const categoryHistory = new Set();
+  function remember({ category, subcategory }) {
+    if (category) categoryHistory.add('category:' + category);
+    if (subcategory) categoryHistory.add('subcategory:' + subcategory);
+  }
   const newestFirst = (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id);
   for (const op of byId.values()) {
-    if (op.type === 'account' && op.value) {
-      const previous = previousAccounts.get(op.record);
-      if (!previous || newestFirst(op, previous) < 0) previousAccounts.set(op.record, op);
+    if (op.type === 'transaction' && op.value) remember(op.value);
+    if (op.type === 'subscription') op.value.terms.forEach(remember);
+    if (op.value && ['account', 'category', 'subcategory'].includes(op.type)) {
+      const key = op.type + ':' + op.record;
+      const previous = previousRecords.get(key);
+      if (!previous || newestFirst(op, previous) < 0) previousRecords.set(key, op);
     }
     for (const parentId of op.parents) {
       const parent = byId.get(parentId);
@@ -150,20 +161,46 @@ export function viewOf(operations, today = day()) {
     }
   }
   const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
-    subscription: new Map(), conflicts: [], heads, accountReferences };
+    subscription: new Map(), conflicts: [], heads, accountReferences, categoryHistory };
+  const needed = new Set(categoryHistory);
+  for (const id of accountReferences) needed.add('account:' + id);
+  // A different device may add a child while an unused group is being removed.
   for (const variants of heads.values()) {
-    // Prefer a live account revision when any active movement or holding needs that account.
-    const needsAccount = variants[0].type === 'account' && accountReferences.has(variants[0].record);
-    variants.sort(needsAccount ? (a, b) => Number(Boolean(b.value)) - Number(Boolean(a.value)) || newestFirst(a, b) : newestFirst);
+    for (const op of variants) {
+      if (op.type === 'subcategory' && op.value) needed.add('category:' + op.value.category);
+    }
+  }
+  for (const [key, variants] of heads) {
+    const referenced = needed.has(key);
+    variants.sort(referenced ? (a, b) => Number(Boolean(b.value)) - Number(Boolean(a.value)) || newestFirst(a, b) : newestFirst);
     const { type, record, value } = variants[0];
     if (value) result[type].set(record, { ...value, id: record });
-    else if (needsAccount && previousAccounts.has(record)) {
-      // An offline device can add a movement after another device deletes the account.
-      result.account.set(record, { ...previousAccounts.get(record).value, id: record, archived: true });
+    else if (referenced && previousRecords.has(key)) {
+      // Preserve labels if an offline transaction arrives after a deletion.
+      result[type].set(record, { ...previousRecords.get(key).value, id: record, archived: true });
     }
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
   return result;
+}
+
+// The editor and the IndexedDB write transaction both check the same deletion plan.
+export function categoryRemoval(data, type, id) {
+  if (!['category', 'subcategory'].includes(type) || !data[type].has(id)) return [];
+  const targets = [[type, id]];
+  if (type === 'category') {
+    for (const child of data.subcategory.values()) {
+      if (child.category === id) targets.push(['subcategory', child.id]);
+    }
+  }
+  const plan = [];
+  for (const [scope, record] of targets) {
+    const key = scope + ':' + record;
+    const parents = data.heads.get(key);
+    if (data.categoryHistory.has(key) || parents?.length !== 1) return [];
+    plan.push({ type: scope, record, parents });
+  }
+  return plan;
 }
 
 export function isApplePayCapture(op) {
@@ -387,7 +424,7 @@ function cleanOperation(op) {
     typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)) || new Date(op.at).toISOString() !== op.at) throw invalidFormat();
   const v = op.value;
   let value;
-  if (['account', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
+  if (['account', 'category', 'subcategory', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
   else if (op.type === 'transaction') {
     const fee = v.fee === undefined ? 0 : v.fee;
@@ -460,6 +497,7 @@ export function reconcile(current, additions) {
   const groups = new Map();
   const parents = new Map();
   for (const op of graph.values()) {
+    if (!op.value) continue;
     if (op.type === 'category') {
       const kind = categoryKind(op.value);
       if (groups.has(op.record) && groups.get(op.record) !== kind) throw invalidFormat();

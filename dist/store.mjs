@@ -1,4 +1,4 @@
-import { applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
+import { categoryRemoval, applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
 
 export const applePayPreferenceKey = 'autoCategorizeApplePay';
 
@@ -63,7 +63,7 @@ export async function migrateApplePayPreference(db) {
   return typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
 }
 
-export function append(db, store, additions, files = [], { applePay, accountRemoval } = {}) {
+export function append(db, store, additions, files = [], { applePay, accountRemoval, categoryBase } = {}) {
   // Record downloaded batch IDs in the same transaction as their revisions so retries can recover safely.
   return new Promise((resolve, reject) => {
     const stores = [store];
@@ -78,6 +78,16 @@ export function append(db, store, additions, files = [], { applePay, accountRemo
     function commit(preference) {
       try {
         const current = request.result;
+        if (categoryBase) {
+          const view = viewOf([...categoryBase, ...current]);
+          const root = additions[0];
+          const plan = categoryRemoval(view, root.type, root.record);
+          const confirmed = new Map(additions.map(op => [op.type + ':' + op.record, op.parents[0]]));
+          if (plan.length !== additions.length || plan.some(({ type, record, parents }) =>
+            confirmed.get(type + ':' + record) !== parents[0].id)) {
+            throw new Error('This category changed or is now in use. Reopen Categories and try again.');
+          }
+        }
         if (accountRemoval) {
           const { id, base } = accountRemoval;
           const view = viewOf([...base, ...current]);

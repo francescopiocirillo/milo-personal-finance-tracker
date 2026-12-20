@@ -31,13 +31,14 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 
 ## What it does
 
-- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive spending breakdown. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye next to **Total balance** to show or hide all three summary amounts together. Checking and Savings balances start hidden. Use the eye next to each account in **Overview** or **Accounts** to reveal its balance.
+- **Overview** shows account balances, cash flow grouped from Monday through Sunday, and an interactive category chart. Switch between **Expenses** and **Income**, select a slice and choose **View transactions** to see its movements for the selected period. Income without a category appears under **Uncategorized**. Choose **Pay cycle** to view activity from a recurring payday through today. Use the eye next to **Total balance** to show or hide all three summary amounts together. Checking and Savings balances start hidden. Use the eye next to each account in **Overview** or **Accounts** to reveal its balance.
 - **Transactions** records expenses, income, and transfers. Use the floating **+** to add one from any screen. Search by description or note, or filter by type, account, category, and date.
   In **Transfer**, the optional **Transfer fee** defaults to zero. A €100 transfer with a €1.50 fee debits €101.50 from the source account and credits €100 to the destination. Choose a category and subcategory for the fee. Milo remembers that choice for future transfer fees only. Edit the transfer to change or remove the fee.
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
 - **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
 - **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
 - **Categories** keeps **Expenses** and **Income** separate. Choose **Categories → Income → Add income category** to create a source of income. Both category and subcategory are optional on income transactions. Existing income stays uncategorized until you edit it.
+  Open a category or subcategory to delete it if it has never been used. Deleting a category also removes its unused subcategories after confirmation. A previous transaction, transfer fee or subscription counts even after editing or deletion. Archive these groups to preserve their history.
 - **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
 
 ## Track subscriptions

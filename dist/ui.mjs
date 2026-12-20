@@ -1,5 +1,5 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
+import { uncategorizedIncome, categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -205,15 +205,25 @@ export function transactionTable(entries, data) {
     }).join('') + '</tbody></table>';
 }
 
-function spendingPanel(data, entries, total, selectedCategory) {
-  const heading = '<div class="panel-heading"><div><h2>Spending by category</h2><p>Share of expenses in this period</p></div></div>';
-  if (!total) return '<section class="panel spending">' + heading + empty('tag', 'No expenses in this period', 'Expenses will appear here by category.') + '</section>';
+function categoryPanel(data, entries, total, selectedCategory, kind) {
+  const income = kind === 'income';
+  const label = income ? 'income' : 'expenses';
+  const heading = '<div class="panel-heading"><div><h2>' + (income ? 'Income' : 'Spending') +
+    ' by category</h2><p>Share of ' + label + ' in this period</p></div>' +
+    '<div class="tabs" role="group" aria-label="Category breakdown">' +
+    ['expense', 'income'].map(key => button(key === 'income' ? 'Income' : 'Expenses', 'breakdown-kind', {
+      type: 'tab', attrs: 'data-kind="' + key + '" aria-pressed="' + (key === kind) + '"'
+    })).join('') + '</div></div>';
+  if (!total) return '<section class="panel spending">' + heading + empty('tag', 'No ' + label + ' in this period',
+    (income ? 'Income' : 'Expenses') + ' will appear here by category.') + '</section>';
   const byCategory = new Map();
   for (const entry of entries) {
-    if (entry.kind === 'expense') byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + entry.amount);
+    if (entry.kind !== kind) continue;
+    const key = entry.category || uncategorizedIncome;
+    byCategory.set(key, (byCategory.get(key) ?? 0) + entry.amount);
   }
   const breakdown = [...byCategory].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id, amount], index) => ({
-    id, amount, share: amount / total * 100, name: data.category.get(id)?.name ?? 'Unknown category', color: spendColors[index % spendColors.length]
+    id, amount, share: amount / total * 100, name: id === uncategorizedIncome ? 'Uncategorized' : data.category.get(id)?.name ?? 'Unknown category', color: spendColors[index % spendColors.length]
   }));
   const selected = breakdown.find(item => item.id === selectedCategory);
   const displayShare = share => (share < 0.1 ? '<0.1' : Number(share.toFixed(1))) + '%';
@@ -230,15 +240,15 @@ function spendingPanel(data, entries, total, selectedCategory) {
     '</span><strong>' + euros(item.amount) + '</strong><span class="spend-share">' + escape(displayShare(item.share)) + '</span></button>').join('');
   return '<section class="panel spending">' + heading + '<div class="spend-body"><div class="donut' + (selected ? ' has-selection' : '') +
     '"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="spend-ring" cx="60" cy="60" r="48"/><g transform="rotate(-90 60 60)">' +
-    segments + '</g></svg><div class="donut-label"><span>' + escape(selected?.name ?? 'Total expenses') + '</span><strong>' +
-    euros(selected?.amount ?? total) + '</strong>' + (selected ? '<small>' + escape(displayShare(selected.share)) + ' of expenses</small>' : '') +
-    '</div></div><div class="spend-list" aria-label="Expense categories">' + rows + '</div></div><div class="spend-footer">' +
-    button(selected ? 'View transactions' : 'View expenses', 'category-history', {
+    segments + '</g></svg><div class="donut-label"><span>' + escape(selected?.name ?? 'Total ' + label) + '</span><strong>' +
+    euros(selected?.amount ?? total) + '</strong>' + (selected ? '<small>' + escape(displayShare(selected.share)) + ' of ' + label + '</small>' : '') +
+    '</div></div><div class="spend-list" aria-label="' + (income ? 'Income' : 'Expense') + ' categories">' + rows + '</div></div><div class="spend-footer">' +
+    button(selected ? 'View transactions' : 'View ' + label, 'category-history', {
       type: 'quiet', attrs: 'data-id="' + escape(selected?.id ?? '') + '"'
     }) + '</div></section>';
 }
 
-export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', totalBalanceVisible = false, visibleAccountBalances, portfolio, cryptoVisible = false } = {}) {
+export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', breakdownKind = 'expense', totalBalanceVisible = false, visibleAccountBalances, portfolio, cryptoVisible = false } = {}) {
   const entries = orderedTransactions(data);
   const range = rangeFor(period, undefined, payDay);
   const scoped = inRange(entries, range).map(cashFlowEntry).filter(Boolean);
@@ -267,7 +277,7 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
     '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
     (income || expense ? chart(scoped, range) + '<p class="chart-note">Weeks run Monday to Sunday. The first and last week include only dates in the selected period.</p>' :
       empty('list', 'No cash flow in this period', 'Income and expenses will appear here.')) + '</section>' +
-    '<div class="overview-grid">' + spendingPanel(data, scoped, expense, selectedCategory) +
+    '<div class="overview-grid">' + categoryPanel(data, scoped, breakdownKind === 'income' ? income : expense, selectedCategory, breakdownKind) +
     '<section class="panel accounts-overview"><div class="panel-heading"><div><h2>Accounts</h2><p>Where your money lives</p></div>' + link('View all', 'accounts') + '</div>' +
     (accounts.length ? '<div class="account-list">' + accounts.slice(0, 4).map(item => accountRow(item, totalByAccount, { balanceVisible: visibleAccountBalances?.has(item.id) })).join('') + '</div>' :
       empty('wallet', 'Set up your first account', 'Add a bank account, savings, or cash wallet.', button('Add account', 'new-account', { symbol: 'plus' }))) + '</section></div>' +
@@ -455,6 +465,7 @@ export function transactions(data, filters, results) {
   const categorySelect = '<label class="filter-field"><span>Category</span><select id="filter-category">' + option('', 'All categories', filters.category) +
     ['expense', 'income'].filter(kind => !filters.kind || kind === (filters.kind === 'income' ? 'income' : 'expense')).map(kind =>
       '<optgroup label="' + (kind === 'income' ? 'Income' : 'Expenses') + '">' +
+      (kind === 'income' ? option(uncategorizedIncome, 'Uncategorized', filters.category) : '') +
       [...data.category.values()].filter(item => categoryKind(item) === kind).map(item =>
         option(item.id, item.name, filters.category)).join('') + '</optgroup>').join('') + '</select></label>';
   const tools = '<div class="transaction-page-actions">' + transactionViewLink('Subscriptions', subscriptionsRoute, 'repeat') +
