@@ -88,6 +88,8 @@ Open **Settings → App lock → Set PIN** and confirm six digits. Milo locks at
 
 After setting a PIN, choose **Set up biometric unlock**, confirm your Milo PIN and select **Create passkey**. This option appears when your browser supports a built-in WebAuthn authenticator over HTTPS or localhost. With a passkey enabled, Milo tries to unlock once on launch and when returning from the background. If your browser requires a tap or you cancel, choose **Unlock with passkey** or enter your Milo PIN. **Lock now** always waits for you.
 
+When you start Google Drive sign-in from an unlocked Milo session, Milo hides your data. If Google grants access and you return within 60 seconds, you can continue without unlocking again. Cancellation, errors, **Lock now** or a timeout require a fresh unlock. This exception applies only to Google Drive sign-in. Regular sync and other app switches keep the usual lock behavior.
+
 On mobile, use the built-in keypad. The sixth digit submits your PIN at unlock. During setup, the keypad moves to the next field automatically. **Delete** removes one digit and **Clear** starts over.
 
 | Device | Possible verification methods |

@@ -760,3 +760,5 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 .pin-help summary { cursor: pointer; list-style: none; line-height: 44px; font-weight: 600; }
 .pin-help summary::-webkit-details-marker { display: none; }
 .pin-help p { margin: 0 auto; max-width: 32ch; line-height: 1.45; }
+
+#app-lock .drive-sign-in { display: grid; gap: .9rem; padding: 1.4rem; text-align: center; }

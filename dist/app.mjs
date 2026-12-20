@@ -1,4 +1,4 @@
-import { initLock, lockSettings } from './lock.mjs';
+import { initLock, lockSettings, withDriveSignIn } from './lock.mjs';
 import { categoryRemoval, uncategorizedIncome, categoryKind, accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
@@ -682,7 +682,7 @@ async function connect() {
     toast('Google Sign-In is ready. Click Connect Google Drive to continue.');
     return;
   }
-  const access = googleToken(clientId);
+  const access = withDriveSignIn(() => googleToken(clientId));
   driveError = '';
   syncBusy = true;
   render();

@@ -10,6 +10,7 @@ let onChange;
 let locked = false;
 let autoUnlockPending = false;
 let platformAvailable = false;
+let driveAttempt;
 
 async function derive(pin, salt) {
   const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
@@ -304,6 +305,49 @@ function lock(automatic = false) {
   show('unlock');
 }
 
+// Cover the already unlocked session while the Google popup owns the screen.
+// Never persist the exception or let a late callback unlock a different session.
+export async function withDriveSignIn(requestToken) {
+  if (!config) return requestToken();
+  if (locked || panel.open || document.hidden) throw new Error('Unlock Milo before connecting Google Drive.');
+
+  const deadline = Date.now() + 60000;
+  const attempt = { authorized: false, left: false };
+  driveAttempt = attempt;
+  locked = true;
+  autoUnlockPending = false;
+  document.body.classList.add('locked');
+  panel.innerHTML = '<div class="dialog-inner drive-sign-in"><h2 id="lock-title">Google Drive</h2>' +
+    '<p class="help">Finish signing in with Google. Your data stays hidden until you return.</p>' +
+    '<button type="button" class="button secondary">Lock now</button></div>';
+  panel.showModal();
+
+  function finish(resume) {
+    if (driveAttempt !== attempt) return;
+    clearTimeout(timer);
+    driveAttempt = undefined;
+    if (resume) closePanel();
+    else show('unlock');
+  }
+  attempt.cancel = () => finish(false);
+  attempt.check = () => {
+    // Mobile browsers may suspend the timeout while the popup is open.
+    if (Date.now() >= deadline) finish(false);
+    else if (attempt.authorized && !document.hidden) finish(true);
+  };
+  const timer = setTimeout(attempt.cancel, 60000);
+  panel.querySelector('button').onclick = attempt.cancel;
+  try {
+    const access = await requestToken();
+    attempt.authorized = true;
+    attempt.check();
+    return access;
+  } catch (error) {
+    attempt.cancel();
+    throw error;
+  }
+}
+
 export async function initLock(database, refreshSettings) {
   db = database;
   onChange = refreshSettings;
@@ -311,7 +355,8 @@ export async function initLock(database, refreshSettings) {
   lock(true);
   panel.oncancel = event => {
     event.preventDefault();
-    if (!locked) closePanel();
+    if (driveAttempt) driveAttempt.cancel();
+    else if (!locked) closePanel();
   };
   document.addEventListener('click', event => {
     const control = event.target.closest('[data-lock]');
@@ -329,8 +374,17 @@ export async function initLock(database, refreshSettings) {
     if (panel.open) closePanel();
     lock(true);
   };
-  window.addEventListener('pagehide', protect);
+  window.addEventListener('pagehide', () => {
+    if (driveAttempt) driveAttempt.cancel();
+    else protect();
+  });
   document.addEventListener('visibilitychange', () => {
+    if (driveAttempt) {
+      if (!document.hidden) driveAttempt.check();
+      else if (driveAttempt.left) driveAttempt.cancel();
+      else driveAttempt.left = true;
+      return;
+    }
     if (document.hidden) protect();
     else tryAutoUnlock();
   });
