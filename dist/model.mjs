@@ -5,7 +5,8 @@ export const accountTypes = ['Checking', 'Savings', 'Cash', 'Credit', 'Prepaid',
 export const colors = ['green', 'blue', 'gold', 'rose', 'purple', 'slate'];
 export const accountColors = [...colors, 'teal', 'indigo', 'orange', 'berry'];
 export const kinds = ['expense', 'income', 'transfer'];
-export const recordTypes = ['account', 'category', 'subcategory', 'transaction', 'holding', 'subscription'];
+export const recordTypes = ['account', 'category', 'subcategory', 'transaction', 'holding', 'subscription', 'pocket', 'pocketMove'];
+export const pocketIcons = ['wallet', 'bag', 'home', 'coffee', 'train', 'heart', 'sparkle', 'safe', 'coins', 'car', 'umbrella', 'plane'];
 export const subscriptionCadences = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
 export const subscriptionMonths = { monthly: 1, quarterly: 3, yearly: 12 };
 const subscriptionChargeRecord = /^subscription-charge-[a-z0-9][a-z0-9-]{0,63}-\d{4}-\d{2}-\d{2}$/i;
@@ -105,7 +106,14 @@ export function demoOps(anchor) {
     [62, 'October salary', 'income', 305000, 'everyday', 'income-salary', 'income-pay'],
     [76, 'Utilities', 'expense', 8320, 'everyday', 'home', 'utilities']
   ];
-  return [...accounts, ...items.map(([ago, title, kind, amount, account, category = '', subcategory = '', to = ''], i) =>
+  const examples = [
+    ['rainy', 'Rainy day fund', 'umbrella', 'blue', 400000, 400000],
+    ['car', 'New car', 'car', 'green', 150000, 500000]
+  ].flatMap(([id, name, icon, color, amount, goal]) => [
+    seed('pocket', id, { account: 'reserve', name, icon, color, goal, archived: false }),
+    seed('pocketMove', 'allocate-' + id, { account: 'reserve', from: '', to: id, amount, date: anchor })
+  ]);
+  return [...accounts, ...examples, ...items.map(([ago, title, kind, amount, account, category = '', subcategory = '', to = ''], i) =>
     seed('transaction', 'sample-' + i, { title, kind, amount, account, category, subcategory, to, date: shift(anchor, -ago), notes: '' }))];
 }
 
@@ -160,6 +168,7 @@ export function viewOf(operations, today = day()) {
   }
   for (const variants of heads.values()) {
     for (const { type, value } of variants) {
+      if (value && (type === 'pocket' || type === 'pocketMove')) accountReferences.add(value.account);
       if (!value || (type !== 'transaction' && type !== 'holding')) continue;
       // Includes generated charges that still exist, even after a subscription ends.
       if (type === 'transaction') trackCategories(value);
@@ -167,7 +176,7 @@ export function viewOf(operations, today = day()) {
     }
   }
   const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
-    subscription: new Map(), conflicts: [], heads, accountReferences, categoryReferences };
+    pocket: new Map(), pocketMove: new Map(), subscription: new Map(), conflicts: [], heads, accountReferences, categoryReferences };
   const needed = new Set(categoryReferences);
   for (const id of accountReferences) needed.add('account:' + id);
   // A different device may add a child while an unused group is being removed.
@@ -263,6 +272,35 @@ export function balances(data) {
   return totals;
 }
 
+// A move is a single journal event. Only transactions affect the real account.
+export function pocketBook(data, account) {
+  const rows = new Map();
+  const free = { id: '', name: 'Unallocated', icon: 'wallet', color: 'slate', balance: 0, history: [] };
+  rows.set('', free);
+  for (const pocket of data.pocket.values()) {
+    if (pocket.account === account) rows.set(pocket.id, { ...pocket, balance: 0, history: [] });
+  }
+  function post(id, amount, date, title, transaction = '') {
+    // When Drive delivers transactions before their pocket, count them as unallocated until it arrives.
+    const row = rows.get(id) ?? free;
+    row.balance += amount;
+    row.history.push({ amount, date, title, transaction });
+  }
+  const opening = data.account.get(account)?.opening;
+  if (opening) post('', opening, '', 'Opening balance');
+  for (const t of data.transaction.values()) {
+    if (t.account === account) post(t.pocket, t.kind === 'income' ? t.amount : -t.amount - (t.fee ?? 0),
+      t.date, t.title + (t.fee ? ' (incl. fee)' : ''), t.id);
+    if (t.to === account) post(t.toPocket, t.amount, t.date, t.title, t.id);
+  }
+  for (const move of data.pocketMove.values()) {
+    if (move.account !== account) continue;
+    post(move.from, -move.amount, move.date, 'To ' + (rows.get(move.to)?.name ?? 'pending pocket'));
+    post(move.to, move.amount, move.date, 'From ' + (rows.get(move.from)?.name ?? 'pending pocket'));
+  }
+  return rows;
+}
+
 function dateInMonth(monthStart, dayOfMonth) {
   const last = asDate(monthStart);
   last.setMonth(last.getMonth() + 1, 0);
@@ -304,6 +342,7 @@ function addSubscriptionCharges(heads, { record, value: subscription }, today) {
       if (heads.has(key)) continue;
       const { title, amount, account, category, subcategory } = term;
       const value = { title, amount, account, category, subcategory, date, kind: 'expense', to: '', notes: '' };
+      if (term.pocket) value.pocket = term.pocket;
       heads.set(key, [{ ...seed('transaction', id, value), at: date + 'T00:00:00.000Z' }]);
     }
   }
@@ -399,16 +438,18 @@ function csvCell(value) {
 }
 
 export function movementCsv(data) {
-  const rows = [['Date', 'Description', 'Type', 'Amount', 'Currency', 'From account', 'To account', 'Category', 'Subcategory', 'Notes', 'ID']];
+  const rows = [['Date', 'Description', 'Type', 'Amount', 'Currency', 'From account', 'To account', 'Category', 'Subcategory', 'Notes', 'ID', 'From pocket', 'To pocket']];
   for (const item of orderedTransactions(data)) {
     const account = data.account.get(item.account)?.name ?? '';
     rows.push([item.date, item.title, item.kind, item.kind === 'expense' ? -item.amount / 100 : item.amount / 100, 'EUR',
       item.kind === 'income' ? '' : account, item.kind === 'income' ? account : data.account.get(item.to)?.name ?? '',
-      item.fee ? '' : data.category.get(item.category)?.name, item.fee ? '' : data.subcategory.get(item.subcategory)?.name, item.notes, item.id]);
+      item.fee ? '' : data.category.get(item.category)?.name, item.fee ? '' : data.subcategory.get(item.subcategory)?.name, item.notes, item.id,
+      item.kind === 'income' ? '' : data.pocket.get(item.pocket)?.name,
+      data.pocket.get(item.kind === 'income' ? item.pocket : item.toPocket)?.name]);
     if (item.fee) {
       const fee = cashFlowEntry(item);
       rows.push([fee.date, fee.title, fee.kind, -fee.amount / 100, 'EUR', account, '',
-        data.category.get(fee.category)?.name, data.subcategory.get(fee.subcategory)?.name, fee.notes, fee.id + '-fee']);
+        data.category.get(fee.category)?.name, data.subcategory.get(fee.subcategory)?.name, fee.notes, fee.id + '-fee', data.pocket.get(item.pocket)?.name, '']);
     }
   }
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -432,7 +473,17 @@ function cleanOperation(op) {
   let value;
   if (['account', 'category', 'subcategory', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
-  else if (op.type === 'transaction') {
+  else if (op.type === 'pocket') {
+    const { account, name, icon, color, goal, archived } = v;
+    if (!identifier(account) || !required(name, 70) || !pocketIcons.includes(icon) || !accountColors.includes(color) ||
+      !validAmount(goal) || goal < 0 || typeof archived !== 'boolean') throw invalidFormat();
+    value = { account, name, icon, color, goal, archived };
+  } else if (op.type === 'pocketMove') {
+    const { account, from, to, amount, date } = v;
+    if (!identifier(account) || !validRef(from) || !validRef(to) || from === to ||
+      !validAmount(amount) || amount <= 0 || !validDate(date) || op.parents.length || op.record !== op.id) throw invalidFormat();
+    value = { account, from, to, amount, date };
+  } else if (op.type === 'transaction') {
     const fee = v.fee === undefined ? 0 : v.fee;
     if (!validAmount(fee) || fee < 0 || (fee && v.kind !== 'transfer')) throw invalidFormat();
     const categorized = v.kind === 'expense' || fee > 0;
@@ -443,6 +494,9 @@ function cleanOperation(op) {
     const { title, kind, amount, account, to, category, subcategory, date, notes } = v;
     value = { title, kind, amount, account, to, category, subcategory, date, notes };
     if (fee) value.fee = fee;
+    if (!validRef(v.pocket ?? '') || !validRef(v.toPocket ?? '') || (v.toPocket && !to)) throw invalidFormat();
+    if (v.pocket) value.pocket = v.pocket;
+    if (v.toPocket) value.toPocket = v.toPocket;
   } else if (op.type === 'subscription') {
     if (op.record.length > 64 || (v.ended !== '' && !validSubscriptionDate(v.ended)) ||
       !Array.isArray(v.terms) || !v.terms.length) throw invalidFormat();
@@ -452,7 +506,8 @@ function cleanOperation(op) {
       if (!validSubscriptionDate(since) || !validSubscriptionDate(first) || (index && since <= v.terms[index - 1].since) ||
         !Object.hasOwn(subscriptionCadences, cadence) || !required(title, 120) || !validAmount(amount) || amount <= 0 ||
         !identifier(account) || !identifier(category) || !identifier(subcategory)) throw invalidFormat();
-      return { since, first, cadence, title, amount, account, category, subcategory };
+      if (!validRef(term.pocket ?? '')) throw invalidFormat();
+      return { since, first, cadence, title, amount, account, category, subcategory, ...(term.pocket && { pocket: term.pocket }) };
     });
     value = { terms, ended: v.ended };
   } else if (op.type === 'holding') {
@@ -500,10 +555,17 @@ export function reconcile(current, additions) {
   if (!inserted.length) return inserted;
   const graph = new Map([...seedOps, ...all.values()].map(op => [op.id, op]));
   // Check known references even when Drive delivers a category after its transactions.
+  const owners = new Map();
+  const cryptoAccounts = new Set();
   const groups = new Map();
   const parents = new Map();
   for (const op of graph.values()) {
     if (!op.value) continue;
+    if (op.type === 'account' && op.value.kind === cryptoAccountType) cryptoAccounts.add(op.record);
+    if (op.type === 'pocket') {
+      if (owners.has(op.record) && owners.get(op.record) !== op.value.account) throw invalidFormat();
+      owners.set(op.record, op.value.account);
+    }
     if (op.type === 'category') {
       const kind = categoryKind(op.value);
       if (groups.has(op.record) && groups.get(op.record) !== kind) throw invalidFormat();
@@ -511,11 +573,21 @@ export function reconcile(current, additions) {
     }
     if (op.type === 'subcategory') parents.set(op.record, op.value.category);
   }
-  function checkGroup({ category, subcategory, kind }) {
+  function checkPocket(id, account) {
+    if (id && (cryptoAccounts.has(account) || (owners.has(id) && owners.get(id) !== account))) throw invalidFormat();
+  }
+  function checkGroup({ category, subcategory, kind, pocket, account, toPocket, to }) {
+    checkPocket(pocket, account);
+    checkPocket(toPocket, to);
     if (groups.has(category) && groups.get(category) !== (kind === 'income' ? 'income' : 'expense')) throw invalidFormat();
     if (parents.has(subcategory) && parents.get(subcategory) !== category) throw invalidFormat();
   }
   for (const op of all.values()) {
+    if (op.type === 'pocket') checkPocket(op.record, op.value.account);
+    if (op.type === 'pocketMove') {
+      checkPocket(op.value.from, op.value.account);
+      checkPocket(op.value.to, op.value.account);
+    }
     if (op.type === 'transaction' && op.value) checkGroup(op.value);
     if (op.type === 'subscription') op.value.terms.forEach(checkGroup);
   }
@@ -546,9 +618,17 @@ export function reconcile(current, additions) {
 export function backup(operations, quotes = {}) {
   const data = viewOf([...seedOps, ...operations]);
   const { accountValues } = portfolioOf(data.holding, balances(data), quotes, data.account);
+  const pocketBalances = new Map();
+  for (const { account } of data.pocket.values()) {
+    if (pocketBalances.has(account)) continue;
+    const book = pocketBook(data, account);
+    pocketBalances.set(account, new Map([...book].map(([id, row]) => [id, row.balance])));
+  }
   return {
     format: 'ledger-backup', version, exportedAt: new Date().toISOString(), currency: 'EUR',
     accounts: [...data.account.values()].map(a => ({ ...a, balanceCents: accountValues.get(a.id) })),
+    pockets: [...data.pocket.values()].map(p => ({ ...p, balanceCents: pocketBalances.get(p.account).get(p.id) })),
+    pocketMoves: [...data.pocketMove.values()],
     categories: [...data.category.values()], subcategories: [...data.subcategory.values()],
     transactions: orderedTransactions(data), holdings: [...data.holding.values()], subscriptions: [...data.subscription.values()], operations
   };

@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backup, balances, day, flow, movementCsv, operation, pocketBook, readDocument, reconcile, seedOps, viewOf } from '../dist/model.mjs';
+import { accountsPage } from '../dist/ui.mjs';
+
+const account = (id, kind = 'Savings', opening = 100000) =>
+  operation('account', id, { name: id, kind, color: 'blue', opening, archived: false });
+const pocket = (id, account = 'bank') =>
+  operation('pocket', id, { name: id, account, color: 'blue', icon: 'car', goal: 50000, archived: false });
+const move = (from, to, amount) => {
+  const id = crypto.randomUUID();
+  return { ...operation('pocketMove', id, { account: 'bank', from, to, amount, date: day() }), id };
+};
+const expense = { account: 'bank', kind: 'expense', title: 'Lunch', pocket: 'food-budget', date: day(),
+  amount: 3000, category: 'food', subcategory: 'coffee', to: '', notes: '' };
+const base = [account('bank'), pocket('food-budget'), pocket('travel'), move('', 'food-budget', 50000)];
+const view = ops => viewOf([...seedOps, ...reconcile([], ops)]);
+function check(data, expected, id = 'bank') {
+  const rows = pocketBook(data, id);
+  assert.deepEqual(Object.fromEntries([...rows].map(([key, row]) => [key, row.balance])), expected);
+  assert.equal(Object.values(expected).reduce((a,b) => a + b, 0), balances(data).get(id));
+}
+
+test('Moving funds changes allocations and history only', () => {
+  const data = view([...base, move('food-budget', 'travel', 20000), move('travel', '', 100)]);
+  check(data, { '': 50100, 'food-budget': 30000, travel: 19900 });
+  assert.equal(data.transaction.size, 0);
+  assert.equal(pocketBook(data, 'bank').get('travel').history.length, 2);
+  assert.ok(data.accountReferences.has('bank'));
+});
+
+test('Income, spending, transfer and fee affect the appropriate sides', () => {
+  const data = view([...base, account('second'), pocket('car', 'second'),
+    operation('transaction', 'expense', expense),
+    operation('transaction', 'salary', { ...expense, kind: 'income', category: '', subcategory: '', pocket: 'travel' }),
+    operation('transaction', 'transfer', { ...expense, kind: 'transfer', to: 'second', toPocket: 'car', fee: 52 })]);
+  check(data, { '': 50000, 'food-budget': 43948, travel: 3000 });
+  check(data, { '': 100000, car: 3000 }, 'second');
+  assert.equal(flow([...data.transaction.values()]).expense, 3052);
+  assert.match(movementCsv(data), /"food-budget","car"/);
+});
+
+test('Apple Pay starts unallocated and edits and deletions apply exactly once', () => {
+  const id = 'apple-pay-' + 'a'.repeat(64);
+  const capture = { ...operation('transaction', id, { ...expense, pocket: '', category: 'apple-pay', subcategory: 'apple-pay-to-review' }), id };
+  const ops = [...base, capture];
+  check(view(ops), { '': 47000, 'food-budget': 50000, travel: 0 });
+  const edit = operation('transaction', id, expense, [capture]);
+  check(view([...ops, edit]), { '': 50000, 'food-budget': 47000, travel: 0 });
+  check(view([...ops, edit, operation('transaction', id, null, [edit])]), { '': 50000, 'food-budget': 50000, travel: 0 });
+});
+
+test('Recurring charges and pockets survive a full JSON round trip', () => {
+  const term = { since: day(), first: day(), cadence: 'monthly', title: 'Plan', account: 'bank',
+    amount: 999, category: 'food', subcategory: 'coffee', pocket: 'food-budget' };
+  const ops = [...base, operation('subscription', 'plan', { terms: [term], ended: '' })];
+  const doc = JSON.parse(JSON.stringify(backup(ops)));
+  assert.equal(doc.pockets[0].balanceCents, 49001);
+  assert.equal(doc.pocketMoves.length, 1);
+  const restored = readDocument(doc, 'ledger-backup');
+  check(view(restored), { '': 50000, 'food-budget': 49001, travel: 0 });
+  assert.deepEqual(reconcile(ops, restored), []);
+});
+
+test('Out-of-order sync, retries and simultaneous allocations preserve all changes', () => {
+  const ops = [...base, move('', 'travel', 40000), move('', 'food-budget', 20000)];
+  const current = [];
+  for (const op of ops.reverse()) {
+    const batch = readDocument({ format: 'ledger-changes', version: 1, operations: [op] }, 'ledger-changes');
+    current.push(...reconcile(current, batch));
+    assert.deepEqual(reconcile(current, batch), []);
+  }
+  check(view(current), { '': -10000, 'food-budget': 70000, travel: 40000 });
+});
+
+test('Invalid allocations, cross-account links and Crypto pockets are rejected', () => {
+  assert.throws(() => view([...base, move('travel', 'travel', 100)]));
+  assert.throws(() => view([...base, move('', 'travel', -1)]));
+  assert.throws(() => view([...base, pocket('travel', 'elsewhere')]));
+  assert.throws(() => view([...base, operation('transaction', 'bad', { ...expense, account: 'elsewhere' })]));
+  assert.throws(() => view([account('tokens', 'Crypto', 0), pocket('car', 'tokens')]));
+});
+
+test('Hidden balances hide the allocation bar and progress too', () => {
+  const data = view(base);
+  const shown = new Set(['bank']);
+  const html = accountsPage(data, balances(data), new Set(), shown);
+  assert.match(html, /food-budget/);
+  assert.doesNotMatch(html, /€|% of|pocket-bar/);
+  assert.match(accountsPage(data, balances(data), shown, shown), /100% of/);
+});

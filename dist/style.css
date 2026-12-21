@@ -794,3 +794,37 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 .pin-help p { margin: 0 auto; max-width: 32ch; line-height: 1.45; }
 
 #app-lock .drive-sign-in { display: grid; gap: .9rem; padding: 1.4rem; text-align: center; }
+
+
+/* Account pockets */
+.pockets { padding: 0 1rem .65rem; }
+.pockets .button { font-size: .79rem; min-height: 34px; padding: .36rem .6rem; }
+.pocket-toggle, .pocket-row {
+  display: flex; align-items: center; gap: .45rem; color: var(--green); border: 0;
+  background: transparent; padding: .48rem .3rem; font-size: .82rem; font-weight: 600;
+}
+.pocket-toggle small { padding: .08rem .4rem; border-radius: 1rem; background: #e8eee1; }
+.pocket-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.pocket-body { background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; padding: .75rem; }
+.pocket-bar { display: flex; height: 8px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.pocket-bar i { background: currentColor; }
+.pocket-body > .pocket-bar { margin: .15rem 0 .5rem; gap: 2px; }
+.pocket-row { width: 100%; color: var(--ink); text-align: left; padding: .65rem 0; gap: .6rem; }
+.pocket-row + .pocket-row { border-top: 1px solid var(--line); }
+.pocket-row:hover, .pocket-toggle:hover { background: #eef1e8; }
+.pocket-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pocket-label small { display: block; font-size: .73rem; color: var(--muted); font-weight: 400; margin: .18rem 0; }
+.pocket-label .pocket-bar { height: 4px; max-width: 12rem; }
+.pocket-row strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 46%; }
+.pocket-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .5rem; }
+.pocket-body summary, .pocket-body p { font-size: .8rem; padding-block: .45rem; }
+.deficit { color: #983f30; }
+.pocket-history { max-height: 50dvh; overflow-y: auto; margin-block: .75rem; }
+.pocket-warning { color: #8a4224; background: #faf0df; border-radius: 8px; padding: .65rem; font-size: .85rem; }
+.pocket-warning input { width: auto; min-height: 0; margin-right: .4rem; }
+@media (max-width: 480px) {
+  .pockets { padding-inline: .65rem; }
+  .pocket-body { padding: .55rem; }
+  .pocket-row { gap: .35rem; }
+  .pocket-row .badge { width: 26px; height: 26px; }
+}

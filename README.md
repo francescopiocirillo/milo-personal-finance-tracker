@@ -36,10 +36,21 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
   In **Transfer**, the optional **Transfer fee** defaults to zero. A €100 transfer with a €1.50 fee debits €101.50 from the source account and credits €100 to the destination. Choose a category and subcategory for the fee. Milo remembers that choice for future transfer fees only. Edit the transfer to change or remove the fee.
   Open **Calendar** next to the transaction type filters to see daily totals and entries. Choose **List view** next to the month controls to go back.
 - **Subscriptions** shows recurring expenses, upcoming charges, and estimated monthly and yearly costs.
-- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, holdings, or subscriptions, open it and choose **Delete account**.
+- **Accounts** tracks balances in euros across bank accounts, cash, credit and prepaid cards, welfare accounts, and Crypto accounts. Set an opening balance for a cash account, including a negative one, and archive accounts while keeping their history. To delete an account without linked transactions, pockets, holdings, or subscriptions, open it and choose **Delete account**.
 - **Categories** keeps **Expenses** and **Income** separate. Choose **Categories → Income → Add income category** to create a source of income. Both category and subcategory are optional on income transactions. Existing income stays uncategorized until you edit it.
   Open a category or subcategory to delete it when no existing transaction, transfer fee, active subscription or unresolved conflict uses it. Moving a payment to another category frees the old one immediately if nothing else uses it. Past charges that still appear in your ledger count even after a subscription ends. Deleting a category also removes its unused subcategories after confirmation.
 - **Crypto** tracks crypto holdings in euros using public Kraken prices. An eye button keeps portfolio amounts hidden until you reveal them.
+
+## Budget with Pockets
+
+Open **Accounts → New pocket** under any non-Crypto account. Choose a name, color and icon, then optionally set aside money and add a savings goal. For example, split €30,000 in Savings into €20,000 for emergencies, €5,000 for a car and €5,000 **Unallocated**. The account still holds €30,000.
+
+- Expand **Pockets** to see the breakdown. The account eye controls the amounts and progress bars. Select a pocket for history and editing. Empty it and reassign active subscriptions before archiving.
+- **Move money** redistributes funds within the account. These moves appear in pocket history and the JSON backup, outside income, expenses and the transaction CSV.
+- Pick a pocket on an expense, income or subscription. Transfers support a pocket on either side. The source pays the fee. Existing entries and Apple Pay imports start in **Unallocated**. Edit a purchase to assign it.
+- Milo warns before you spend more than a pocket holds. Recurring charges and changes synced from other devices can also leave a negative balance. Move funds in to cover the difference.
+
+Update all devices before using Pockets with Google Drive. Transaction CSVs include pocket names, with blank cells for unassigned funds. Use the full JSON backup to restore allocations and goals.
 
 ## Track subscriptions
 

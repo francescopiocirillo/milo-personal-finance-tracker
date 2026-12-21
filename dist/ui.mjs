@@ -1,9 +1,12 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { uncategorizedIncome, categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
+import { pocketBook, uncategorizedIncome, categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 const paths = {
+  car: '<path d="M3 16v-5l3-6h12l3 6v5H3Zm0-5h18M5 16v3m14-3v3M7 13.5h1m8 0h1"/>',
+  umbrella: '<path d="M2 12a10 10 0 0 1 20 0H2Zm10 0v7a2 2 0 0 1-4 0M12 2V1"/>',
+  plane: '<path d="m3 13 7-5V4a2 2 0 0 1 4 0v4l7 5v2l-7-2v5l2 2v1l-4-1-4 1v-1l2-2v-5l-7 2Z"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   wallet: '<path d="M20 8V5a1 1 0 0 0-1.3-1L5.5 7A2.8 2.8 0 0 0 3 10v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2m-16-8h14a2 2 0 0 1 2 2v2"/><path d="M21 12h-5a2 2 0 0 0 0 4h5a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1Z"/>',
@@ -53,7 +56,7 @@ export const calendarRoute = 'transactions/calendar';
 export const subscriptionsRoute = 'transactions/subscriptions';
 export const labels = Object.fromEntries(pages.map(([id, label]) => [id, label]));
 const workspacePages = pages.filter(([id]) => id !== 'settings');
-export const titleFor = { account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding', subscription: 'Subscription' };
+export const titleFor = { pocket: 'Pocket', account: 'Account', category: 'Category', subcategory: 'Subcategory', transaction: 'Transaction', holding: 'Holding', subscription: 'Subscription' };
 export const kindNames = { expense: 'Expense', income: 'Income', transfer: 'Transfer' };
 const ordinal = new Intl.PluralRules('en', { type: 'ordinal' });
 const ordinals = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
@@ -202,7 +205,9 @@ export function transactionTable(entries, data) {
       const to = data.account.get(entry.to)?.name ?? 'Unknown account';
       const amount = (entry.kind === 'expense' ? '−' : entry.kind === 'income' ? '+' : '') + euros(entry.amount);
       const fee = entry.fee ? '<small class="entry-fee">Fee ' + euros(entry.fee) + '</small>' : '';
-      const where = entry.kind === 'transfer' ? account + ' → ' + to : account;
+      const source = account + (entry.pocket ? ' · ' + (data.pocket.get(entry.pocket)?.name ?? 'Pending') : '');
+      const where = entry.kind === 'transfer' ? source + ' → ' + to +
+        (entry.toPocket ? ' · ' + (data.pocket.get(entry.toPocket)?.name ?? 'Pending') : '') : source;
       const recurring = isSubscriptionCharge(entry.id) ? '<span class="recurring-mark" title="Subscription charge">' +
         icon('repeat', 13) + '<span class="sr-only">Subscription charge</span></span>' : '';
       return '<tr><td><button class="entry-button" type="button" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) +
@@ -503,13 +508,52 @@ export function transactionResults(entries, data, page, filtered) {
     button('Next', 'page-next', { attrs: (current + 1) * limit >= total ? 'disabled' : '' }) + '</div></div>';
 }
 
-export function accountsPage(data, totalByAccount, visibleAccountBalances) {
+export const pocketHidden = (account, visible) => ['Savings', 'Checking'].includes(account.kind) && !visible.has(account.id);
+
+function pocketPanel(data, account, hidden, expanded) {
+  const pockets = [...data.pocket.values()].filter(p => p.account === account.id);
+  if (account.kind === cryptoAccountType || (account.archived && !pockets.length)) return '';
+  const attrs = 'data-account="' + escape(account.id) + '"';
+  const create = button('New pocket', 'new-pocket', { symbol: 'plus', type: 'quiet', attrs });
+  const start = '<div class="pockets">';
+  if (!pockets.length) return start + create + '</div>';
+  const open = expanded.has(account.id);
+  const toggle = '<button class="pocket-toggle" type="button" data-action="toggle-pockets" ' + attrs +
+    ' aria-expanded="' + open + '">' + icon('chevron', 15) + ' Pockets <small>' +
+    pockets.filter(p => !p.archived).length + '</small></button>';
+  if (!open) return start + toggle + '</div>';
+  const book = pocketBook(data, account.id);
+  const rows = [...book.values()].sort((a,b) => Number(!a.id) - Number(!b.id) || a.name.localeCompare(b.name));
+  const negative = rows.some(row => row.balance < 0);
+  const bar = hidden || negative ? '' : '<div class="pocket-bar" aria-hidden="true">' +
+    rows.filter(row => row.balance > 0).map(row => '<i class="' + row.color + '" style="flex:' + row.balance + '"></i>').join('') + '</div>';
+  const rowHtml = row => {
+    const goal = !hidden && row.goal;
+    const percent = goal ? Math.max(0, Math.min(100, Math.floor(1000 * row.balance / goal) / 10)) : 0;
+    return '<button type="button" class="pocket-row" data-action="pocket-history" ' + attrs + ' data-id="' + escape(row.id) + '">' +
+      badge(row.icon, row.color, 'small') + '<span class="pocket-label">' + escape(row.name) + (row.archived ? ' (archived)' : '') +
+      (goal ? '<small>' + percent + '% of ' + euros(goal) + '</small><span class="pocket-bar"><i class="' + row.color +
+        '" style="width:' + percent + '%"></i></span>' : '') + '</span><strong' + (!hidden && row.balance < 0 ? ' class="deficit"' : '') + '>' +
+      balanceAmount(row.balance, hidden) + '</strong>' + icon('chevron', 14) + '</button>';
+  };
+  const archived = rows.filter(row => row.archived && !row.balance);
+  return start + toggle + '<div class="pocket-body">' + bar +
+    (!hidden && negative ? '<p class="deficit">Funds are short. Move money to cover the negative balance.</p>' : '') +
+    rows.filter(row => !row.archived || row.balance).map(rowHtml).join('') +
+    (archived.length ? '<details><summary>Archived pockets</summary>' + archived.map(rowHtml).join('') + '</details>' : '') +
+    (account.archived ? '' : '<div class="pocket-actions">' + create +
+      (rows.some(row => row.id && (!row.archived || row.balance)) ? button('Move money', 'move-pocket', { symbol: 'transfer', attrs }) : '') +
+      '</div>') + '</div></div>';
+}
+
+export function accountsPage(data, totalByAccount, visibleAccountBalances = new Set(), expanded = new Set()) {
   const accounts = [...data.account.values()].sort((a, b) => a.name.localeCompare(b.name));
   const group = (archived, title) => {
     const items = accounts.filter(account => account.archived === archived);
     return items.length ? '<section class="panel account-group"><div class="panel-heading"><div><h2>' + title + '</h2><p>' +
       (archived ? 'Balances still count toward your total.' : 'Cash balances follow your ledger. Crypto balances follow market prices.') +
-      '</p></div></div>' + items.map(account => accountRow(account, totalByAccount, { large: true, balanceVisible: visibleAccountBalances?.has(account.id) })).join('') + '</section>' : '';
+      '</p></div></div>' + items.map(account => accountRow(account, totalByAccount, { large: true, balanceVisible: visibleAccountBalances.has(account.id) }) +
+        pocketPanel(data, account, pocketHidden(account, visibleAccountBalances), expanded)).join('') + '</section>' : '';
   };
   return pageHeading('Accounts', 'Track balances across your bank accounts, cards, and wallets.', button('Add account', 'new-account', { type: 'primary', symbol: 'plus' })) +
     (accounts.length ? group(false, 'Active accounts') + group(true, 'Archived accounts') :

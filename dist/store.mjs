@@ -1,4 +1,4 @@
-import { categoryRemoval, applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
+import { pocketBook, categoryRemoval, applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
 
 export const applePayPreferenceKey = 'autoCategorizeApplePay';
 
@@ -63,7 +63,7 @@ export async function migrateApplePayPreference(db) {
   return typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
 }
 
-export function append(db, store, additions, files = [], { applePay, accountRemoval, categoryBase } = {}) {
+export function append(db, store, additions, files = [], { applePay, accountRemoval, categoryBase, pocketBase } = {}) {
   // Record downloaded batch IDs in the same transaction as their revisions so retries can recover safely.
   return new Promise((resolve, reject) => {
     const stores = [store];
@@ -78,6 +78,25 @@ export function append(db, store, additions, files = [], { applePay, accountRemo
     function commit(preference) {
       try {
         const current = request.result;
+        // Read availability inside the write transaction so two tabs cannot allocate the same funds.
+        if (pocketBase) {
+          const view = viewOf([...pocketBase, ...current]);
+          const account = additions[0].value.account;
+          if (!view.account.has(account) || view.account.get(account).archived) throw new Error('Account unavailable.');
+          const book = pocketBook(view, account);
+          for (const { type, record, value } of additions) {
+            if (type === 'pocket') book.set(record, { ...value, balance: book.get(record)?.balance ?? 0 });
+            if (type === 'pocketMove') {
+              const source = book.get(value.from);
+              const target = book.get(value.to);
+              if (!source || !target) throw new Error('Reopen this account and select the pockets again.');
+              if (value.amount > source.balance) throw new Error('Not enough money in ' + source.name + '. Choose a smaller amount.');
+              if (target.archived && target.balance + value.amount > 0) throw new Error('Restore the destination pocket first.');
+              source.balance -= value.amount;
+              target.balance += value.amount;
+            }
+          }
+        }
         if (categoryBase) {
           const view = viewOf([...categoryBase, ...current]);
           const root = additions[0];
@@ -91,7 +110,7 @@ export function append(db, store, additions, files = [], { applePay, accountRemo
         if (accountRemoval) {
           const { id, base } = accountRemoval;
           const view = viewOf([...base, ...current]);
-          if (view.accountReferences.has(id)) throw new Error('This account has linked transactions, holdings, or subscriptions. Archive it to keep its history.');
+          if (view.accountReferences.has(id)) throw new Error('This account has linked transactions, pockets, holdings, or subscriptions. Archive it to keep its history.');
           if (!view.account.has(id)) throw new Error('This account was already deleted.');
           const active = view.heads.get('account:' + id) ?? [];
           const confirmed = additions[0].parents;
