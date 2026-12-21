@@ -1,5 +1,5 @@
 import { initLock, lockSettings, withDriveSignIn } from './lock.mjs';
-import { pocketBook, pocketIcons, categoryRemoval, uncategorizedIncome, categoryKind, accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
+import { pocketRemovalError, pocketName, pocketBook, pocketIcons, categoryRemoval, uncategorizedIncome, categoryKind, accountColors, accountTypes, backup, balances, cashFlowEntry, centsFromInput, colors, day, defaultPayDay, demoOps, euros, kinds, lastFeeCategory, movementCsv, operation, orderedTransactions, overviewPeriods, rangeFor, readDocument, seedOps, shift, shiftMonth, subscriptionCadences, subscriptionChargeOnOrAfter, subscriptionNextCharge, isSubscriptionCharge, viewOf } from './model.mjs';
 import { append, applePayPreferenceKey, migrateApplePayPreference, openLedger, read, setMeta } from './store.mjs';
 import { catalogLifetime, cryptoAccountType, loadCryptoCatalog, loadCryptoQuotes, portfolioOf, quantityFromInput, quoteLifetime } from './investments.mjs';
 import { googleToken, loadIdentity, syncDrive } from './drive.mjs';
@@ -217,7 +217,8 @@ async function selectWorkspace(sample) {
 }
 
 async function save(type, id, value, parents, message) {
-  const options = type === 'account' && value === null ? { accountRemoval: { id, base: demoPrefix() } } : undefined;
+  const options = type === 'pocket' && value === null ? { pocketRemovalBase: demoPrefix() } :
+    type === 'account' && value === null ? { accountRemoval: { id, base: demoPrefix() } } : undefined;
   await saveBatch([operation(type, id, value, parents)], message, options);
 }
 
@@ -389,7 +390,7 @@ function openHolding(id = '', selectedAccount = '') {
 function pocketField(account, selected = '', destination = false, transfer = false) {
   const name = destination ? 'toPocket' : 'pocket';
   const pockets = activeIncluding('pocket', selected).filter(p => p.account === account);
-  if (selected && !data.pocket.has(selected)) pockets.push({ id: selected, name: 'Pending sync' });
+  if (selected && !data.pocket.has(selected)) pockets.push({ id: selected, name: data.deletedPockets.has(selected) ? pocketName(data, selected) + ' (deleted)' : 'Pending sync' });
   const label = destination ? 'To pocket' : transfer ? 'From pocket' : 'Pocket';
   return '<label class="wide" id="field-' + name + '"' + (pockets.length ? '' : ' hidden') + '>' + label +
     '<select name="' + name + '">' + option('', 'Unallocated', selected) +
@@ -413,12 +414,14 @@ function openPocket({ account, id = '' }) {
   const initial = id ? '' : '<label class="wide">Set aside now (optional)' + currencyInput('initial', '', false) +
     '</label><p class="help-wide">From Unallocated' + (hidden ? '' : ' · ' + euros(book.get('').balance) + ' available') + '</p>';
   const archive = record ? button(record.archived ? 'Restore' : 'Archive', 'archive-pocket', { type: 'quiet', symbol: 'archive' }) : '';
+  const remove = record && book.get(id).balance === 0 ?
+    button('Delete pocket', 'delete-pocket', { type: 'danger-quiet', symbol: 'trash' }) : '';
   modalShell(id ? 'Edit pocket' : 'New pocket', owner.name + ' · Divide your balance without moving money at the bank.',
     '<form id="pocket-form"><div class="form-grid"><label class="wide">Name<input required name="name" maxlength="70" placeholder="e.g. New car" value="' +
     escape(record?.name) + '"></label><label>Icon<select name="icon">' + options(pocketIcons, record?.icon) +
     '</select></label><label>Color<select name="color">' + options(accountColors, color) + '</select></label>' + initial +
     '<label class="wide">Savings goal (optional)' + currencyInput('goal', record?.goal ? amountValue(record.goal) : '', false) +
-    '</label></div>' + formActions(id ? 'Save changes' : 'Create pocket', archive) + '</form>', record?.icon ?? 'wallet');
+    '</label></div>' + formActions(id ? 'Save changes' : 'Create pocket', archive + remove) + '</form>', record?.icon ?? 'wallet');
 }
 
 function moveOperation(account, from, to, amount) {
@@ -471,7 +474,7 @@ function openPocketHistory({ account, id }) {
   const { owner, hidden, book } = pocketContext(account);
   const row = book.get(id);
   if (!row) throw new Error('Pocket unavailable.');
-  modal = { kind: 'pocket-history' };
+  modal = { kind: 'pocket-history', id, record: row, parents: recordsOf('pocket', id) };
   const attrs = 'data-account="' + escape(account) + '" data-id="' + escape(id) + '"';
   const entries = row.history.sort((a,b) => b.date.localeCompare(a.date)).map(item => {
     const tag = item.transaction ? 'button' : 'div';
@@ -481,7 +484,7 @@ function openPocketHistory({ account, id }) {
       (hidden ? '*****' : (item.amount > 0 ? '+' : '') + euros(item.amount)) + '</strong></' + tag + '>';
   }).join('');
   modalShell(row.name, owner.name + ' · ' + (hidden ? 'Balance hidden' : euros(row.balance)),
-    (owner.archived ? '' : '<div class="pocket-actions">' +
+    (owner.archived ? (id && !row.balance ? button('Delete pocket', 'delete-pocket', { type: 'danger-quiet', symbol: 'trash' }) : '') : '<div class="pocket-actions">' +
       (id ? button('Edit pocket', 'edit-pocket', { symbol: 'edit', attrs }) : '') +
       (!row.archived || row.balance ? button('Move money', 'move-pocket', { symbol: 'transfer', attrs }) : '') + '</div>') +
     '<div class="pocket-history">' + (entries || '<p>No movements yet.</p>') + '</div>' + fieldsError(), row.icon);
@@ -504,6 +507,7 @@ function confirmShortfall(value, previous) {
   if (value.kind === 'income' || ![...data.pocket.values()].some(p => p.account === account)) return true;
   const { book } = pocketContext(account);
   const row = book.get(pocket);
+  if (!row && data.deletedPockets.has(pocket) && previous?.pocket === pocket) return true;
   if (!row) throw new Error('Choose an available pocket.');
   let available = row.balance;
   if (previous?.account === account && (previous.pocket || '') === pocket) {
@@ -582,7 +586,7 @@ function openSubscription(id = '', source, originId) {
     dateControl(first, 'name="first" min="' + (record ? tomorrow : today) + '" max="9998-12-31" required') + '</label>' +
     '<label>Account<select name="account" required>' + optionPlaceholder('Choose an account', allowedAccount) +
     accounts.map(item => option(item.id, item.name + (item.archived ? ' (archived)' : ''), allowedAccount)).join('') + '</select></label>' +
-    pocketField(allowedAccount, term?.pocket ?? source?.pocket) +
+    pocketField(allowedAccount, term?.pocket ?? (data.pocket.has(source?.pocket) ? source.pocket : '')) +
     '<label>Category<select name="category" required>' + optionPlaceholder('Choose a category', allowedCategory) +
     categories.map(item => option(item.id, item.name, allowedCategory)).join('') + '</select></label>' +
     '<label>Subcategory<select name="subcategory" required>' + subOptions(allowedCategory, sub, term?.subcategory) + '</select></label>' +
@@ -723,7 +727,7 @@ function conflictDetail(variant) {
     const target = data.account.get(value.to)?.name;
     const sub = data.subcategory.get(value.subcategory)?.name ?? data.category.get(value.category)?.name;
     return [kindNames[value.kind] + ' · ' + euros(value.amount), displayDate(value.date), target ? account + ' → ' + target : account,
-      data.pocket.get(value.pocket)?.name, data.pocket.get(value.toPocket)?.name, value.fee ? 'Fee ' + euros(value.fee) : '', sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
+      pocketName(data, value.pocket), pocketName(data, value.toPocket), value.fee ? 'Fee ' + euros(value.fee) : '', sub ? 'Category: ' + sub : '', value.notes ? 'Notes: ' + value.notes : ''].filter(Boolean).join(' · ');
   }
   if (variant.type === 'holding') {
     const account = data.account.get(value.cryptoAccount)?.name ?? (value.cryptoAccount ? 'Crypto account unavailable' : 'Unassigned');
@@ -732,7 +736,7 @@ function conflictDetail(variant) {
   }
   if (variant.type === 'subscription') {
     const term = value.terms.at(-1);
-    return [term.title, data.pocket.get(term.pocket)?.name ?? 'Unallocated', euros(term.amount), subscriptionCadences[term.cadence],
+    return [term.title, pocketName(data, term.pocket) ?? 'Unallocated', euros(term.amount), subscriptionCadences[term.cadence],
       value.ended ? 'Ended ' + displayDate(value.ended) : 'Next ' + displayDate(subscriptionNextCharge(value))].join(' · ');
   }
   if (variant.type === 'account') {
@@ -879,6 +883,15 @@ const actions = {
   'new-pocket': el => openPocket(el.dataset),
   'edit-pocket': el => openPocket(el.dataset),
   'archive-pocket': archivePocket,
+  'delete-pocket': () => {
+    const { id, record, parents } = modal;
+    if (parents.length > 1) return openConflicts();
+    const reason = pocketRemovalError(data, id);
+    if (reason) throw new Error(reason);
+    confirmDialog('Delete pocket?', 'Permanently remove “' + record.name +
+      '” from this account. Past transactions keep their labels and your balance stays the same.',
+      'Delete pocket', () => save('pocket', id, null, parents, 'Pocket deleted.'), 'trash');
+  },
   'move-pocket': el => openMove(el.dataset),
   'pocket-history': el => openPocketHistory(el.dataset),
   'new-account': () => openRecord('account', ''),

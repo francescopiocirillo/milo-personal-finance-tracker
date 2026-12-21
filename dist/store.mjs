@@ -1,4 +1,4 @@
-import { pocketBook, categoryRemoval, applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
+import { pocketRemovalError, pocketBook, categoryRemoval, applePayCategories, isApplePayCapture, reconcile, viewOf } from './model.mjs';
 
 export const applePayPreferenceKey = 'autoCategorizeApplePay';
 
@@ -63,7 +63,7 @@ export async function migrateApplePayPreference(db) {
   return typeof (await read(db, 'meta', applePayPreferenceKey)) === 'string';
 }
 
-export function append(db, store, additions, files = [], { applePay, accountRemoval, categoryBase, pocketBase } = {}) {
+export function append(db, store, additions, files = [], { applePay, accountRemoval, categoryBase, pocketBase, pocketRemovalBase } = {}) {
   // Record downloaded batch IDs in the same transaction as their revisions so retries can recover safely.
   return new Promise((resolve, reject) => {
     const stores = [store];
@@ -79,6 +79,16 @@ export function append(db, store, additions, files = [], { applePay, accountRemo
       try {
         const current = request.result;
         // Read availability inside the write transaction so two tabs cannot allocate the same funds.
+        if (pocketRemovalBase) {
+          const view = viewOf([...pocketRemovalBase, ...current]);
+          const { record, parents } = additions[0];
+          const heads = view.heads.get('pocket:' + record) ?? [];
+          if (heads.length !== parents.length || heads.some(op => !parents.includes(op.id))) {
+            throw new Error('This pocket changed. Reopen it and try again.');
+          }
+          const reason = pocketRemovalError(view, record);
+          if (reason) throw new Error(reason);
+        }
         if (pocketBase) {
           const view = viewOf([...pocketBase, ...current]);
           const account = additions[0].value.account;

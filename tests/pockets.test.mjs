@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backup, balances, day, flow, movementCsv, operation, pocketBook, readDocument, reconcile, seedOps, viewOf } from '../dist/model.mjs';
+import { backup, balances, day, flow, movementCsv, operation, pocketRemovalError, pocketBook, readDocument, reconcile, seedOps, viewOf } from '../dist/model.mjs';
 import { accountsPage } from '../dist/ui.mjs';
 
 const account = (id, kind = 'Savings', opening = 100000) =>
@@ -88,4 +88,41 @@ test('Hidden balances hide the allocation bar and progress too', () => {
   assert.match(html, /food-budget/);
   assert.doesNotMatch(html, /€|% of|pocket-bar/);
   assert.match(accountsPage(data, balances(data), shown, shown), /100% of/);
+});
+
+test('Empty pockets can be removed after use without changing history or balances', () => {
+  const ops = [...base, operation('transaction', 'lunch', expense), move('food-budget', '', 47000)];
+  const before = view(ops);
+  assert.equal(pocketRemovalError(before, 'food-budget'), '');
+  const deletion = operation('pocket', 'food-budget', null, [base[1]]);
+  const removed = [...ops, deletion];
+  const doc = JSON.parse(JSON.stringify(backup(removed)));
+  assert.deepEqual(doc.pockets.map(p => p.id), ['travel']);
+  const restored = readDocument(doc, 'ledger-backup');
+  const after = view(restored.reverse());
+  assert.equal(after.pocket.has('food-budget'), false);
+  assert.equal(movementCsv(after), movementCsv(before));
+  assert.match(movementCsv(after), /food-budget/);
+  check(after, { '': 97000, travel: 0 });
+  assert.deepEqual(reconcile(removed, restored), []);
+  const late = view([...removed, move('', 'food-budget', 500)]);
+  assert.equal(late.pocket.get('food-budget').archived, true);
+  check(late, { '': 96500, travel: 0, 'food-budget': 500 });
+});
+
+test('Zero balance includes archived pockets but excludes Unallocated, debt and active subscriptions', () => {
+  const archived = operation('pocket', 'travel', { ...base[2].value, archived: true }, [base[2]]);
+  const data = view([...base, archived]);
+  assert.equal(pocketRemovalError(data, 'travel'), '');
+  assert.ok(pocketRemovalError(data, ''));
+  assert.ok(pocketRemovalError(data, 'food-budget'));
+  const debt = view([...base, operation('transaction', 'expense', { ...expense, pocket: 'travel' })]);
+  assert.ok(pocketRemovalError(debt, 'travel'));
+  const term = { since: '9998-01-01', first: '9998-01-01', cadence: 'monthly', title: 'Plan', account: 'bank',
+    amount: 999, category: 'food', subcategory: 'coffee', pocket: 'travel' };
+  const plan = operation('subscription', 'plan', { terms: [term], ended: '' });
+  assert.match(pocketRemovalError(view([...base, plan]), 'travel'), /subscriptions/);
+  const deletion = operation('pocket', 'travel', null, [archived]);
+  assert.equal(view([...base, archived, deletion]).pocket.has('travel'), false);
+  assert.ok(view([...base, archived, deletion, plan]).pocket.has('travel'));
 });

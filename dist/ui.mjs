@@ -1,5 +1,5 @@
 import { cryptoAccountType, quoteLifetime } from './investments.mjs';
-import { pocketBook, uncategorizedIncome, categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
+import { pocketName, pocketBook, uncategorizedIncome, categoryKind, asDate, balances, cashFlowEntry, chartBuckets, day, defaultPayDay, euros, flow, inRange, monthGrid, orderedTransactions, overviewPeriods, rangeFor, subscriptionCadences, subscriptionMonths, subscriptionNextCharge, isSubscriptionCharge } from './model.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -205,9 +205,9 @@ export function transactionTable(entries, data) {
       const to = data.account.get(entry.to)?.name ?? 'Unknown account';
       const amount = (entry.kind === 'expense' ? '−' : entry.kind === 'income' ? '+' : '') + euros(entry.amount);
       const fee = entry.fee ? '<small class="entry-fee">Fee ' + euros(entry.fee) + '</small>' : '';
-      const source = account + (entry.pocket ? ' · ' + (data.pocket.get(entry.pocket)?.name ?? 'Pending') : '');
+      const source = account + (entry.pocket ? ' · ' + (pocketName(data, entry.pocket) ?? 'Pending') : '');
       const where = entry.kind === 'transfer' ? source + ' → ' + to +
-        (entry.toPocket ? ' · ' + (data.pocket.get(entry.toPocket)?.name ?? 'Pending') : '') : source;
+        (entry.toPocket ? ' · ' + (pocketName(data, entry.toPocket) ?? 'Pending') : '') : source;
       const recurring = isSubscriptionCharge(entry.id) ? '<span class="recurring-mark" title="Subscription charge">' +
         icon('repeat', 13) + '<span class="sr-only">Subscription charge</span></span>' : '';
       return '<tr><td><button class="entry-button" type="button" data-action="edit-record" data-type="transaction" data-id="' + escape(entry.id) +

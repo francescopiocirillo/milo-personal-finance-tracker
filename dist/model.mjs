@@ -128,7 +128,7 @@ export function viewOf(operations, today = day()) {
   const previousRecords = new Map();
   const newestFirst = (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id);
   for (const op of byId.values()) {
-    if (op.value && ['account', 'category', 'subcategory'].includes(op.type)) {
+    if (op.value && ['account', 'category', 'subcategory', 'pocket'].includes(op.type)) {
       const key = op.type + ':' + op.record;
       const previous = previousRecords.get(key);
       if (!previous || newestFirst(op, previous) < 0) previousRecords.set(key, op);
@@ -153,6 +153,7 @@ export function viewOf(operations, today = day()) {
     if (subcategory) categoryReferences.add('subcategory:' + subcategory);
   }
   const accountReferences = new Set();
+  const reservedPockets = new Set();
   for (const variants of [...heads.values()]) {
     if (variants[0].type !== 'subscription') continue;
     const subscription = variants.sort(newestFirst)[0];
@@ -162,6 +163,7 @@ export function viewOf(operations, today = day()) {
         const latest = value.terms.at(-1);
         accountReferences.add(latest.account);
         trackCategories(latest);
+        if (latest.pocket) reservedPockets.add(latest.pocket);
       }
       if (variants.length > 1) value.terms.forEach(trackCategories);
     }
@@ -171,12 +173,18 @@ export function viewOf(operations, today = day()) {
       if (value && (type === 'pocket' || type === 'pocketMove')) accountReferences.add(value.account);
       if (!value || (type !== 'transaction' && type !== 'holding')) continue;
       // Includes generated charges that still exist, even after a subscription ends.
-      if (type === 'transaction') trackCategories(value);
+      if (type === 'transaction') {
+        trackCategories(value);
+        if (variants.length > 1) {
+          if (value.pocket) reservedPockets.add(value.pocket);
+          if (value.toPocket) reservedPockets.add(value.toPocket);
+        }
+      }
       for (const id of [value.account, value.to, value.cryptoAccount]) if (id) accountReferences.add(id);
     }
   }
   const result = { account: new Map(), category: new Map(), subcategory: new Map(), transaction: new Map(), holding: new Map(),
-    pocket: new Map(), pocketMove: new Map(), subscription: new Map(), conflicts: [], heads, accountReferences, categoryReferences };
+    reservedPockets, deletedPockets: new Map(), pocket: new Map(), pocketMove: new Map(), subscription: new Map(), conflicts: [], heads, accountReferences, categoryReferences };
   const needed = new Set(categoryReferences);
   for (const id of accountReferences) needed.add('account:' + id);
   // A different device may add a child while an unused group is being removed.
@@ -186,7 +194,7 @@ export function viewOf(operations, today = day()) {
     }
   }
   for (const [key, variants] of heads) {
-    const referenced = needed.has(key);
+    const referenced = needed.has(key) || variants[0].type === 'pocket';
     variants.sort(referenced ? (a, b) => Number(Boolean(b.value)) - Number(Boolean(a.value)) || newestFirst(a, b) : newestFirst);
     const { type, record, value } = variants[0];
     if (value) result[type].set(record, { ...value, id: record });
@@ -196,8 +204,28 @@ export function viewOf(operations, today = day()) {
     }
     if (variants.length > 1) result.conflicts.push({ type, record, variants });
   }
+  // Keep the original label on past transactions. A late offline change that
+  // brings back a balance or recurring charge keeps the pocket accessible.
+  const books = new Map();
+  for (const [id, pocket] of result.pocket) {
+    if (heads.get('pocket:' + id)[0].value || reservedPockets.has(id)) continue;
+    if (!books.has(pocket.account)) books.set(pocket.account, pocketBook(result, pocket.account));
+    if (books.get(pocket.account).get(id).balance !== 0) continue;
+    result.deletedPockets.set(id, pocket);
+    result.pocket.delete(id);
+  }
   return result;
 }
+
+export function pocketRemovalError(data, id) {
+  const pocket = data.pocket.get(id);
+  if (!pocket) return 'This pocket is no longer available.';
+  if (data.reservedPockets.has(id)) return 'Reassign linked subscriptions or resolve transaction conflicts before deleting this pocket.';
+  if (pocketBook(data, pocket.account).get(id).balance !== 0) return 'Move the remaining funds or cover the shortfall before deleting this pocket.';
+  return '';
+}
+
+export const pocketName = (data, id) => (data.pocket.get(id) ?? data.deletedPockets.get(id))?.name;
 
 // The editor and the IndexedDB write transaction both check the same deletion plan.
 export function categoryRemoval(data, type, id) {
@@ -282,6 +310,7 @@ export function pocketBook(data, account) {
   }
   function post(id, amount, date, title, transaction = '') {
     // When Drive delivers transactions before their pocket, count them as unallocated until it arrives.
+    if (data.deletedPockets.has(id)) return;
     const row = rows.get(id) ?? free;
     row.balance += amount;
     row.history.push({ amount, date, title, transaction });
@@ -295,8 +324,8 @@ export function pocketBook(data, account) {
   }
   for (const move of data.pocketMove.values()) {
     if (move.account !== account) continue;
-    post(move.from, -move.amount, move.date, 'To ' + (rows.get(move.to)?.name ?? 'pending pocket'));
-    post(move.to, move.amount, move.date, 'From ' + (rows.get(move.from)?.name ?? 'pending pocket'));
+    post(move.from, -move.amount, move.date, 'To ' + (rows.get(move.to)?.name ?? pocketName(data, move.to) ?? 'pending pocket'));
+    post(move.to, move.amount, move.date, 'From ' + (rows.get(move.from)?.name ?? pocketName(data, move.from) ?? 'pending pocket'));
   }
   return rows;
 }
@@ -444,12 +473,12 @@ export function movementCsv(data) {
     rows.push([item.date, item.title, item.kind, item.kind === 'expense' ? -item.amount / 100 : item.amount / 100, 'EUR',
       item.kind === 'income' ? '' : account, item.kind === 'income' ? account : data.account.get(item.to)?.name ?? '',
       item.fee ? '' : data.category.get(item.category)?.name, item.fee ? '' : data.subcategory.get(item.subcategory)?.name, item.notes, item.id,
-      item.kind === 'income' ? '' : data.pocket.get(item.pocket)?.name,
-      data.pocket.get(item.kind === 'income' ? item.pocket : item.toPocket)?.name]);
+      item.kind === 'income' ? '' : pocketName(data, item.pocket),
+      pocketName(data, item.kind === 'income' ? item.pocket : item.toPocket)]);
     if (item.fee) {
       const fee = cashFlowEntry(item);
       rows.push([fee.date, fee.title, fee.kind, -fee.amount / 100, 'EUR', account, '',
-        data.category.get(fee.category)?.name, data.subcategory.get(fee.subcategory)?.name, fee.notes, fee.id + '-fee', data.pocket.get(item.pocket)?.name, '']);
+        data.category.get(fee.category)?.name, data.subcategory.get(fee.subcategory)?.name, fee.notes, fee.id + '-fee', pocketName(data, item.pocket), '']);
     }
   }
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -471,7 +500,7 @@ function cleanOperation(op) {
     typeof op.at !== 'string' || !Number.isFinite(Date.parse(op.at)) || new Date(op.at).toISOString() !== op.at) throw invalidFormat();
   const v = op.value;
   let value;
-  if (['account', 'category', 'subcategory', 'transaction', 'holding'].includes(op.type) && v === null) value = null;
+  if (['account', 'category', 'subcategory', 'transaction', 'holding', 'pocket'].includes(op.type) && v === null) value = null;
   else if (!v || typeof v !== 'object') throw invalidFormat();
   else if (op.type === 'pocket') {
     const { account, name, icon, color, goal, archived } = v;
@@ -583,7 +612,7 @@ export function reconcile(current, additions) {
     if (parents.has(subcategory) && parents.get(subcategory) !== category) throw invalidFormat();
   }
   for (const op of all.values()) {
-    if (op.type === 'pocket') checkPocket(op.record, op.value.account);
+    if (op.type === 'pocket' && op.value) checkPocket(op.record, op.value.account);
     if (op.type === 'pocketMove') {
       checkPocket(op.value.from, op.value.account);
       checkPocket(op.value.to, op.value.account);
