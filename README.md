@@ -48,7 +48,7 @@ Open **Accounts → New pocket** under any non-Crypto account. Choose a name, co
 - Expand **Pockets** to see the breakdown. The account eye controls the amounts and progress bars. Select a pocket for history and editing. Once its balance is zero, choose **Edit pocket → Delete pocket** and confirm. This also works for archived pockets. Reassign active subscriptions first. Past transactions retain their pocket labels. Use **Archive** instead if you want to restore the pocket later.
 - **Move money** redistributes funds within the account. These moves appear in pocket history and the JSON backup, outside income, expenses and the transaction CSV.
 - Pick a pocket on an expense, income or subscription. Transfers support a pocket on either side. The source pays the fee. Existing entries and Apple Pay imports start in **Unallocated**. Edit a purchase to assign it.
-- Milo warns before you spend more than a pocket holds. Recurring charges and changes synced from other devices can also leave a negative balance. Move funds in to cover the difference.
+- Milo warns before you spend more than a pocket holds. Recurring charges and changes synced from other devices can also leave a negative balance. The **Overview** warning lists pockets below zero, including **Unallocated**, regardless of the selected period. Select a row to review its history, then choose **Move money** to cover the shortfall. The warning clears automatically once all balances are non-negative.
 
 Update all devices before using Pockets with Google Drive. Transaction CSVs include pocket names, with blank cells for unassigned funds. Use the full JSON backup to restore allocations and goals.
 

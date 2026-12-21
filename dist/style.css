@@ -819,6 +819,22 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 .pocket-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .5rem; }
 .pocket-body summary, .pocket-body p { font-size: .8rem; padding-block: .45rem; }
 .deficit { color: #983f30; }
+.pocket-alert {
+  margin-bottom: 1rem; padding: .7rem .85rem .2rem; background: #fff6e8;
+  color: #714518; border: 1px solid #efdbbe; border-radius: 10px;
+}
+.pocket-alert h2, .pocket-alert button {
+  display: flex; align-items: center; gap: .55rem; font-size: .84rem; line-height: 1.4;
+}
+.pocket-alert h2 { margin: 0 0 .25rem; }
+.pocket-alert button {
+  width: 100%; text-align: left; min-height: 44px; padding: .45rem 0;
+  background: transparent; color: inherit; border: 0; border-top: 1px solid #efdbbe;
+}
+.pocket-alert button:hover strong { text-decoration: underline; }
+.pocket-alert button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pocket-alert b { max-width: 46%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pocket-alert svg { flex: none; }
 .pocket-history { max-height: 50dvh; overflow-y: auto; margin-block: .75rem; }
 .pocket-warning { color: #8a4224; background: #faf0df; border-radius: 8px; padding: .65rem; font-size: .85rem; }
 .pocket-warning input { width: auto; min-height: 0; margin-right: .4rem; }

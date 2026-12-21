@@ -453,10 +453,13 @@ function openMove({ account, id = '' }) {
   const rows = [...book.values()].filter(p => !p.archived || p.balance);
   if (rows.length < 2) throw new Error('Create or restore a pocket first.');
   const choices = selected => rows.map(p => option(p.id, p.name + (hidden ? '' : ' · ' + euros(p.balance)), selected)).join('');
+  // A shortfall is the destination, including when Unallocated (empty ID) is negative.
+  const cover = book.get(id)?.balance < 0;
+  const other = rows.find(p => p.id !== id && (!cover || p.balance > 0)) ?? rows.find(p => p.id !== id);
   modal = { kind: 'move', account };
   modalShell('Move money', owner.name + ' · Your account balance stays the same.',
-    '<form id="move-form"><div class="form-grid"><label class="wide">From pocket<select name="from">' + choices(id) +
-    '</select></label><label class="wide">To pocket<select name="to">' + choices(rows.find(p => p.id !== id).id) +
+    '<form id="move-form"><div class="form-grid"><label class="wide">From pocket<select name="from">' + choices(cover ? other.id : id) +
+    '</select></label><label class="wide">To pocket<select name="to">' + choices(cover ? id : other.id) +
     '</select></label><label class="wide">Amount' + currencyInput('amount', '') + '</label></div>' +
     formActions('Move money') + '</form>', 'transfer');
 }

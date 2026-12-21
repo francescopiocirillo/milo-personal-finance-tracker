@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { backup, balances, day, flow, movementCsv, operation, pocketRemovalError, pocketBook, readDocument, reconcile, seedOps, viewOf } from '../dist/model.mjs';
-import { accountsPage } from '../dist/ui.mjs';
+import { accountsPage, overview } from '../dist/ui.mjs';
 
 const account = (id, kind = 'Savings', opening = 100000) =>
   operation('account', id, { name: id, kind, color: 'blue', opening, archived: false });
@@ -125,4 +125,33 @@ test('Zero balance includes archived pockets but excludes Unallocated, debt and 
   const deletion = operation('pocket', 'travel', null, [archived]);
   assert.equal(view([...base, archived, deletion]).pocket.has('travel'), false);
   assert.ok(view([...base, archived, deletion, plan]).pocket.has('travel'));
+});
+
+const warning = (ops, options = {}) => overview(view(ops), 'month', options)
+  .match(/<section class="pocket-alert".*?<\/section>/)?.[0] ?? '';
+
+test('Overview includes Unallocated shortfalls outside the period and clears them at zero', () => {
+  const ops = [...base, move('', 'travel', 50000),
+    operation('transaction', 'old', { ...expense, pocket: '', date: '2000-01-01' })];
+  const alert = warning(ops);
+  assert.match(alert, /1 pocket has a negative balance/);
+  assert.match(alert, /data-action="pocket-history" data-account="bank" data-id=""/);
+  assert.match(alert, /Unallocated/);
+  assert.equal(warning([...ops, move('travel', '', expense.amount)]), '');
+  assert.equal(warning([account('bank', 'Credit', -5000)]), '');
+});
+
+test('Overview links each negative pocket and respects both privacy controls', () => {
+  const ops = [...base, move('', 'travel', 50000),
+    operation('transaction', 'food', { ...expense, amount: 51000 }),
+    operation('transaction', 'other', { ...expense, pocket: '' })];
+  const visibleAccountBalances = new Set(['bank']);
+  assert.doesNotMatch(warning(ops, { visibleAccountBalances }), /€/);
+  assert.doesNotMatch(warning(ops, { totalBalanceVisible: true }), /€/);
+  const alert = warning(ops, { totalBalanceVisible: true, visibleAccountBalances });
+  assert.match(alert, /2 pockets have negative balances/);
+  assert.match(alert, /data-id="food-budget"/);
+  assert.match(alert, /-€10.00/);
+  assert.match(alert, /-€30.00/);
+  assert.doesNotMatch(alert, /travel/);
 });

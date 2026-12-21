@@ -262,6 +262,27 @@ function categoryPanel(data, entries, total, selectedCategory, kind) {
     }) + '</div></section>';
 }
 
+function pocketWarning(data, hidden, visibleAccounts = new Set()) {
+  // Budget balances include the full ledger, independent of the chart period.
+  const owners = new Set([...data.pocket.values()].map(p => p.account));
+  const links = [];
+  for (const id of owners) {
+    const account = data.account.get(id);
+    if (!account || account.kind === cryptoAccountType) continue;
+    const mask = hidden || pocketHidden(account, visibleAccounts);
+    for (const row of pocketBook(data, id).values()) {
+      if (row.balance >= 0) continue;
+      links.push('<button type="button" data-action="pocket-history" data-account="' + escape(id) +
+        '" data-id="' + escape(row.id) + '"><span>' + escape(account.name) + ' · <strong>' + escape(row.name) +
+        '</strong></span><b>' + balanceAmount(row.balance, mask) + '</b>' + icon('chevron', 15) + '</button>');
+    }
+  }
+  if (!links.length) return '';
+  const title = links.length === 1 ? '1 pocket has a negative balance' : links.length + ' pockets have negative balances';
+  return '<section class="pocket-alert" aria-labelledby="pocket-alert-title"><h2 id="pocket-alert-title">' +
+    icon('alert', 17) + title + '</h2>' + links.join('') + '</section>';
+}
+
 export function overview(data, period, { payDay = defaultPayDay, selectedCategory = '', breakdownKind = 'expense', totalBalanceVisible = false, visibleAccountBalances, portfolio, cryptoVisible = false } = {}) {
   const entries = orderedTransactions(data);
   const range = rangeFor(period, undefined, payDay);
@@ -286,6 +307,7 @@ export function overview(data, period, { payDay = defaultPayDay, selectedCategor
       { first: true, hidden }) +
     metric('Income', income, 'up', 'green', caption, { hidden }) +
     metric('Expenses', expense, 'down', 'gold', caption, { hidden }) + '</div>' +
+    pocketWarning(data, hidden, visibleAccountBalances) +
     (hasHoldings ? cryptoOverview(portfolio, totalBalanceVisible, cryptoVisible) : '') +
     '<section class="panel cashflow"><div class="panel-heading"><div><h2>Weekly cash flow</h2><p>' + shortDate(range.start) + ' – ' + displayDate(range.end) +
     '</p></div><div class="legend"><span><i></i>Income</span><span><i></i>Expenses</span></div></div>' +
