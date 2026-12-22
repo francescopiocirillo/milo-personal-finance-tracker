@@ -797,6 +797,21 @@ body.locked #app-lock::backdrop { background: var(--canvas); }
 
 
 /* Account pockets */
+.pocket-add { display: none; }
+@media (max-width: 780px) {
+  .account-group .pocket-add {
+    display: grid; flex: 0 0 44px; height: 44px; color: var(--green);
+    background: radial-gradient(circle, #e8eee1 14px, transparent 15px);
+  }
+  .account-group .pocket-add:active { background: radial-gradient(circle, var(--green-soft) 14px, transparent 15px); }
+  .pockets-empty, .pockets [data-action="new-pocket"], .pockets .pocket-actions:not(:has([data-action="move-pocket"])) { display: none; }
+  .pockets .pocket-actions { justify-content: flex-end; }
+  .account-group .account-row:has(.pocket-add) { padding-inline: .7rem .35rem; gap: 0; }
+  .account-row:has(.pocket-add) .account-entry > svg { display: none; }
+  .account-row:has(.pocket-add) .account-entry { flex-wrap: wrap; row-gap: .15rem; }
+  .account-row:has(.pocket-add) .entry-text { flex: 1 1 5rem; }
+  .account-row:has(.pocket-add) .account-amount { white-space: normal; overflow-wrap: anywhere; }
+}
 .pockets { padding: 0 1rem .65rem; }
 .pockets .button { font-size: .79rem; min-height: 34px; padding: .36rem .6rem; }
 .pocket-toggle, .pocket-row {
