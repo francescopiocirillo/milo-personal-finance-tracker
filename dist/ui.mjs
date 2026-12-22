@@ -177,15 +177,10 @@ function accountRow(item, totals, { large = false, balanceVisible = false } = {}
   const cents = totals.get(item.id);
   const amount = balanceAmount(cents, privateBalance && !balanceVisible);
   const detail = isCrypto ? (cents === null ? ' · Waiting for prices' : ' · Market value') : '';
-  const addPocket = large && !item.archived && !isCrypto ?
-    '<button type="button" class="pocket-add" data-action="new-pocket" data-account="' + escape(item.id) +
-    '" aria-label="New pocket for ' + escape(item.name) + '"><span>' + icon('plus', 13) + 'Pocket</span></button>' : '';
-  return '<div class="account-row"><div class="account-entry">' + badge(accountIcon(item.kind), item.color) +
-    '<div class="entry-text"><button type="button" class="account-name" data-action="' + (large ? 'edit-record' : 'account-history') +
-    '" data-type="account" data-id="' + escape(item.id) + '"><strong>' + escape(item.name) + '</strong></button>' +
-    '<div class="account-meta"><small>' + item.kind + detail + (item.archived ? ' · Archived' : '') +
-    '</small>' + addPocket + '</div></div><strong class="account-amount">' + amount + '</strong>' +
-    (large && !privateBalance ? icon('chevron', 16) : '') + '</div>' +
+  return '<div class="account-row"><button type="button" data-action="' + (large ? 'edit-record' : 'account-history') +
+    '" data-type="account" data-id="' + escape(item.id) + '" class="account-entry">' + badge(accountIcon(item.kind), item.color) +
+    '<span class="entry-text"><strong>' + escape(item.name) + '</strong><small>' + item.kind + detail + (item.archived ? ' · Archived' : '') +
+    '</small></span><strong class="account-amount">' + amount + '</strong>' + (large && !privateBalance ? icon('chevron', 16) : '') + '</button>' +
     (privateBalance ? balanceToggle('balance for ' + item.name, balanceVisible, item.id) : '') + '</div>';
 }
 
@@ -543,7 +538,7 @@ function pocketPanel(data, account, hidden, expanded) {
   const attrs = 'data-account="' + escape(account.id) + '"';
   const create = button('New pocket', 'new-pocket', { symbol: 'plus', type: 'quiet', attrs });
   const start = '<div class="pockets">';
-  if (!pockets.length) return '<div class="pockets pockets-empty">' + create + '</div>';
+  if (!pockets.length) return start + create + '</div>';
   const open = expanded.has(account.id);
   const toggle = '<button class="pocket-toggle" type="button" data-action="toggle-pockets" ' + attrs +
     ' aria-expanded="' + open + '">' + icon('chevron', 15) + ' Pockets <small>' +

@@ -155,16 +155,3 @@ test('Overview links each negative pocket and respects both privacy controls', (
   assert.match(alert, /-€30.00/);
   assert.doesNotMatch(alert, /travel/);
 });
-
-test('Mobile pocket creation targets active non-Crypto accounts only, even when collapsed', () => {
-  const archived = account('old');
-  archived.value.archived = true;
-  const data = view([...base, account('wallet', 'Cash'), account('tokens', 'Crypto', 0), archived]);
-  const html = accountsPage(data, balances(data));
-  assert.equal(html.match(/class="pocket-add"/g).length, 2);
-  for (const id of ['bank', 'wallet']) {
-    assert.ok(html.includes('data-account="' + id + '" aria-label="New pocket for ' + id + '"'));
-  }
-  assert.match(html, /class="account-meta"><small>Savings<\/small><button[^>]+class="pocket-add".*?Pocket<\/span><\/button><\/div><\/div><strong class="account-amount">/);
-  assert.doesNotMatch(overview(data, 'month'), /pocket-add/);
-});

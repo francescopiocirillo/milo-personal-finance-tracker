@@ -43,7 +43,7 @@ I took inspiration from Notion’s clean interface and used open formats so I ca
 
 ## Budget with Pockets
 
-Open **Accounts** and tap **+ Pocket** beside the account type on mobile. On desktop, choose **New pocket** under the account. Pockets are available for all active accounts except Crypto. Choose a name, color and icon, then optionally set aside money and add a savings goal. For example, split €30,000 in Savings into €20,000 for emergencies, €5,000 for a car and €5,000 **Unallocated**. The account still holds €30,000.
+Open **Accounts → New pocket** under any non-Crypto account. Choose a name, color and icon, then optionally set aside money and add a savings goal. For example, split €30,000 in Savings into €20,000 for emergencies, €5,000 for a car and €5,000 **Unallocated**. The account still holds €30,000.
 
 - Expand **Pockets** to see the breakdown. The account eye controls the amounts and progress bars. Select a pocket for history and editing. Once its balance is zero, choose **Edit pocket → Delete pocket** and confirm. This also works for archived pockets. Reassign active subscriptions first. Past transactions retain their pocket labels. Use **Archive** instead if you want to restore the pocket later.
 - **Move money** redistributes funds within the account. These moves appear in pocket history and the JSON backup, outside income, expenses and the transaction CSV.
